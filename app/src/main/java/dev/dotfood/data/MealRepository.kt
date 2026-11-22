@@ -3,7 +3,11 @@ package dev.dotfood.data
 import android.util.LruCache
 import dev.dotfood.BuildConfig
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -33,10 +37,18 @@ internal data class RecipeFilters(
     val ingredients: Set<String> = emptySet()
 )
 
+internal data class CraftingCandidates(
+    val recipes: List<Recipe>,
+    val incomplete: Boolean,
+    val limited: Boolean = false
+)
+
 class MealRepository {
     private companion object {
         // Both name search and lookup return full recipes.
         val details = LruCache<String, Recipe>(64)
+        val craftingFilters = LruCache<String, List<String>>(120)
+        val craftingDetails = LruCache<String, Recipe>(160)
     }
 
     private val api by lazy {
@@ -63,11 +75,76 @@ class MealRepository {
             .distinctBy { it.id }.sortedWith(compareBy({ it.name }, { it.id }))
     }
 
+    internal suspend fun craftingCandidates(productTerms: List<List<String>>): CraftingCandidates = withContext(Dispatchers.IO) {
+        val byTerm = mutableMapOf<String, List<String>>()
+        var incomplete = false
+        val terms = productTerms.flatten().distinct()
+        for (batch in terms.chunked(4)) {
+            val outcomes = coroutineScope {
+                batch.map { term -> async { term to craftingIds(term) } }.awaitAll()
+            }
+            for ((term, outcome) in outcomes) {
+                if (outcome.isFailure) incomplete = true
+                else byTerm[term] = outcome.getOrThrow()
+            }
+            if (outcomes.all { it.second.isFailure }) {
+                // Retain already cached filters, including terms from batches that were not requested.
+                terms.forEach { term ->
+                    craftingFilters.get(term.replace(' ', '_'))?.let { byTerm[term] = it }
+                }
+                break
+            }
+        }
+        val groups = productTerms.map { aliases -> aliases.flatMap { byTerm[it].orEmpty() }.distinct() }
+        // Traverse each ingredient list in turn so a common ingredient cannot fill the budget.
+        val occurrences = groups.flatten().groupingBy { it }.eachCount()
+        val candidates = (0 until (groups.maxOfOrNull { it.size } ?: 0)).flatMap { index ->
+            groups.mapNotNull { it.getOrNull(index) }
+        }.distinct().sortedByDescending { occurrences[it] }
+        val cached = (details.snapshot() + craftingDetails.snapshot()).values
+        val checked = ArrayList<Recipe>()
+        for (batch in candidates.asSequence().filter { craftingDetails.get(it) == null && details.get(it) == null }
+            .take(40).toList().chunked(4)) {
+            val results = coroutineScope {
+                batch.map { id ->
+                    async {
+                        try {
+                            Result.success(recipe(id)?.also { craftingDetails.put(id, it) })
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Result.failure(e)
+                        }
+                    }
+                }.awaitAll()
+            }
+            if (results.any { it.isFailure }) incomplete = true
+            checked.addAll(results.mapNotNull { it.getOrNull() })
+            if (results.all { it.isFailure }) break
+        }
+        CraftingCandidates((checked + cached).distinctBy(Recipe::id), incomplete,
+            limited = candidates.any { craftingDetails.get(it) == null && details.get(it) == null })
+    }
+
+    private suspend fun craftingIds(term: String): Result<List<String>> {
+        val input = term.replace(' ', '_')
+        return try {
+            val ids = craftingFilters.get(input) ?: api.filter(ingredient = input)?.meals.orEmpty()
+                .mapNotNull { it?.idMeal.clean() }.distinct().map { MEAL_ID_PREFIX + it }
+                .also { craftingFilters.put(input, it) }
+            Result.success(ids)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun recipe(id: String): Recipe? = withContext(Dispatchers.IO) {
         val sourceId = id.removePrefix(MEAL_ID_PREFIX)
         if (sourceId.isEmpty() || sourceId.any { it !in '0'..'9' }) return@withContext null
         val recipeId = MEAL_ID_PREFIX + sourceId
-        details.get(recipeId)?.let { return@withContext it }
+        (details.get(recipeId) ?: craftingDetails.get(recipeId))?.let { return@withContext it }
         api.lookup(sourceId)?.meals.orEmpty().filterNotNull().firstNotNullOfOrNull { dto ->
             dto.toRecipe()?.takeIf { it.id == recipeId }
         }?.also { details.put(recipeId, it) }

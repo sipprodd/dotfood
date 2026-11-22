@@ -32,6 +32,7 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     doFirst { check(keyConfigured.get()) { "Set THEMEALDB_API_KEY for release builds" } }
 }
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("androidx.room:room-runtime:2.8.5")
     ksp("androidx.room:room-compiler:2.8.5")
     implementation("com.squareup.retrofit2:retrofit:3.0.0")

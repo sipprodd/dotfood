@@ -53,7 +53,7 @@ fun DotfoodApp() {
     Column(
         Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
-        if (current != Route.Catalog.name && !showingRecipe) BrandHeader()
+        if (current == Route.Favorites.name) BrandHeader()
         Box(Modifier.weight(1f)) {
             NavHost(
                 controller, startDestination = Route.Catalog.name, modifier = Modifier.fillMaxSize(),
@@ -66,7 +66,7 @@ fun DotfoodApp() {
                 composable(Route.Favorites.name) {
                     FavoritesScreen(favorites, openRecipe, changeFavorite, favoritesModel::retry)
                 }
-                composable(Route.Crafting.name) { Screen(Route.Crafting, "Раздел в разработке.") }
+                composable(Route.Crafting.name) { CraftingScreen(favorites, openRecipe, changeFavorite) }
                 composable(
                     "${Route.RecipeDetails.name}/{id}",
                     arguments = listOf(navArgument("id") { type = NavType.StringType })
@@ -107,18 +107,6 @@ internal fun BrandHeader(modifier: Modifier = Modifier.padding(horizontal = Layo
             Box(Modifier.size(8.dp).background(colors.primary, CircleShape))
         }
         HorizontalDivider(color = colors.outlineVariant)
-    }
-}
-
-@Composable
-private fun Screen(route: Route, message: String, content: @Composable ColumnScope.() -> Unit = {}) {
-    val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Layout.margin)) {
-        Text(route.title, style = Type.display, color = colors.onBackground)
-        Spacer(Modifier.height(Layout.grid))
-        Text(message, style = Type.body, color = colors.onSurfaceVariant)
-        Spacer(Modifier.height(24.dp))
-        content()
     }
 }
 

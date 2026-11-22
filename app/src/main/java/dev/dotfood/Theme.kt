@@ -13,8 +13,10 @@ import androidx.compose.ui.unit.sp
 
 object Layout {
     val grid = 4.dp
+    val inlineGap = 8.dp
     val gap = 12.dp
     val margin = 20.dp
+    val touch = 48.dp
     val card = RoundedCornerShape(20.dp)
     val field = RoundedCornerShape(16.dp)
     val navigation = RoundedCornerShape(28.dp)

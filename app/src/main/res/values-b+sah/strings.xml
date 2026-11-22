@@ -1,0 +1,22 @@
+<resources>
+    <string name="crafting">Крафтовый стол</string>
+    <string name="craft_full">Все девять ячеек заняты. Сначала уберите продукт.</string>
+    <string name="craft_add_products">Добавьте продукты, чтобы найти рецепты</string>
+    <string name="craft_network_error">Не удалось проверить все рецепты. Показаны доступные совпадения.</string>
+    <string name="craft_no_matches">Среди проверенных рецептов совпадений нет.</string>
+    <string name="craft_single_rule">С одним продуктом показываем до восьми ближайших совпадений.</string>
+    <string name="craft_partial_rule">При отборе частичных совпадений учитываются доступные продукты и разновидности, которые стоит уточнить.</string>
+    <string name="craft_limited">Выдача ограничена рецептами, состав которых проверен.</string>
+    <string name="craft_search">Поиск продуктов</string>
+    <string name="craft_no_products">Продукты не найдены.</string>
+    <string name="craft_empty_slot">Пустая ячейка %1$d. Выбрать продукт</string>
+    <string name="craft_remove_slot">Убрать %1$s</string>
+    <string name="craft_only_complete">Только из выбранных продуктов</string>
+    <string name="craft_results">Рецепты (%1$d)</string>
+    <string name="craft_products">Продукты</string>
+    <string name="craft_progress">%1$d из %2$d ингредиентов</string>
+    <string name="craft_ready">Можно приготовить</string>
+    <string name="craft_missing">Не хватает (%1$d): %2$s</string>
+    <string name="clear_search">Очистить поиск</string>
+    <string name="reset">Сбросить</string>
+</resources>

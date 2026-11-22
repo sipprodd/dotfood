@@ -1,0 +1,22 @@
+<resources>
+    <string name="crafting">Crafting table</string>
+    <string name="craft_full">All nine slots are occupied. Remove a product first.</string>
+    <string name="craft_add_products">Add products to find recipes.</string>
+    <string name="craft_network_error">Couldn’t check all recipes. Available matches are shown.</string>
+    <string name="craft_no_matches">No matches among checked recipes.</string>
+    <string name="craft_single_rule">With one product, up to eight closest matches are shown.</string>
+    <string name="craft_partial_rule">Partial results count available products and varieties worth checking toward relevance.</string>
+    <string name="craft_limited">The list is limited to recipes whose ingredients have been checked.</string>
+    <string name="craft_search">Search products</string>
+    <string name="craft_no_products">No products found.</string>
+    <string name="craft_empty_slot">Empty slot %1$d. Choose a product</string>
+    <string name="craft_remove_slot">Remove %1$s</string>
+    <string name="craft_only_complete">Only using selected products</string>
+    <string name="craft_results">Recipes (%1$d)</string>
+    <string name="craft_products">Products</string>
+    <string name="craft_progress">%1$d of %2$d ingredients</string>
+    <string name="craft_ready">Ready to cook</string>
+    <string name="craft_missing">Missing (%1$d): %2$s</string>
+    <string name="clear_search">Clear search</string>
+    <string name="reset">Reset</string>
+</resources>

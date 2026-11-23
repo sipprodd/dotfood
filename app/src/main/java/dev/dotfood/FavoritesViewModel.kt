@@ -16,9 +16,10 @@ import kotlinx.coroutines.launch
 internal data class FavoritesState(
     val recipes: Map<String, Recipe>? = null,
     val pending: Map<String, Boolean> = emptyMap(),
+    val unreadableIds: Set<String> = emptySet(),
     val loadError: Boolean = false
 ) {
-    fun isSaved(id: String) = recipes?.containsKey(id) == true
+    fun isSaved(id: String) = recipes?.containsKey(id) == true || id in unreadableIds
     fun canChange(id: String) = recipes != null && !loadError && id !in pending
 }
 
@@ -66,12 +67,11 @@ internal class FavoritesViewModel(application: Application) : AndroidViewModel(a
         mutableState.value = mutableState.value.copy(loadError = false)
         viewModelScope.launch {
             try {
-                repository.recipes.collect { list ->
-                    val byId = list.associateBy(Recipe::id)
+                repository.recipes.collect { snapshots ->
                     val pending = mutableState.value.pending.filter { (id, saved) ->
-                        byId.containsKey(id) != saved
+                        (id in snapshots.recipes || id in snapshots.unreadableIds) != saved
                     }
-                    mutableState.value = FavoritesState(byId, pending)
+                    mutableState.value = FavoritesState(snapshots.recipes, pending, snapshots.unreadableIds)
                 }
             } catch (e: CancellationException) {
                 throw e

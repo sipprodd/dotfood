@@ -1,0 +1,4 @@
+<resources>
+    <string name="unreadable_favorite">Cannot read saved recipe %1$s</string>
+    <string name="delete_favorite">Remove from favorites</string>
+</resources>

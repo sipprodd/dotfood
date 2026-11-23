@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 @Entity(tableName = "favorites")
@@ -43,16 +44,34 @@ internal abstract class FavoritesDatabase : RoomDatabase() {
     abstract fun favorites(): FavoritesDao
 }
 
-internal class FavoritesRepository(context: Context) {
-    private val dao = database(context).favorites()
+internal data class FavoriteSnapshots(
+    val recipes: Map<String, Recipe>,
+    val unreadableIds: Set<String>
+)
+
+internal class FavoritesRepository(private val dao: FavoritesDao) {
+    constructor(context: Context) : this(database(context).favorites())
+
     private val json = Json { ignoreUnknownKeys = true }
 
-    val recipes: Flow<List<Recipe>> = dao.observe().map { rows ->
-        rows.map { json.decodeFromString<Recipe>(it.snapshot) }
+    val recipes: Flow<FavoriteSnapshots> = dao.observe().map { rows ->
+        val recipes = linkedMapOf<String, Recipe>()
+        val unreadable = linkedSetOf<String>()
+        for (row in rows) {
+            val recipe = decode(row)
+            if (recipe == null) unreadable.add(row.id) else recipes[row.id] = recipe
+        }
+        FavoriteSnapshots(recipes, unreadable)
     }.flowOn(Dispatchers.IO)
 
+    private fun decode(row: FavoriteRecipe): Recipe? = try {
+        json.decodeFromString<Recipe>(row.snapshot).takeIf { it.id == row.id }
+    } catch (_: SerializationException) {
+        null
+    }
+
     suspend fun find(id: String): Recipe? = withContext(Dispatchers.IO) {
-        dao.find(id)?.let { json.decodeFromString<Recipe>(it.snapshot) }
+        dao.find(id)?.let(::decode)
     }
 
     suspend fun save(recipe: Recipe) = withContext(Dispatchers.IO) {

@@ -37,7 +37,7 @@ internal fun FavoritesScreen(
             state.recipes == null -> item(span = { GridItemSpan(maxLineSpan) }) {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
-            recipes.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
+            recipes.isEmpty() && state.unreadableIds.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(Layout.grid)) {
                     Text("Пока нет избранных рецептов", style = Type.section, color = colors.onBackground)
                     Text(
@@ -46,6 +46,9 @@ internal fun FavoritesScreen(
                     )
                 }
             }
+        }
+        items(state.unreadableIds.toList(), span = { GridItemSpan(maxLineSpan) }) { id ->
+            UnreadableFavorite(id, state.canChange(id)) { onFavoriteChange(id, false) }
         }
         items(recipes, key = { it.id }) { recipe ->
             RecipeCard(

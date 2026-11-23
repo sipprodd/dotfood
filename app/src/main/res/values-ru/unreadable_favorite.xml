@@ -1,0 +1,4 @@
+<resources>
+    <string name="unreadable_favorite">Не удалось прочитать сохранённый рецепт %1$s</string>
+    <string name="delete_favorite">Удалить из избранного</string>
+</resources>

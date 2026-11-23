@@ -21,7 +21,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
-internal fun SettingsScreen(back: () -> Unit, model: RecipeTranslationViewModel) {
+internal fun SettingsScreen(
+    back: () -> Unit,
+    openFaq: () -> Unit,
+    openFeedback: () -> Unit,
+    openAbout: () -> Unit,
+    model: RecipeTranslationViewModel
+) {
     val colors = MaterialTheme.colorScheme
     val enabled by model.enabled.collectAsStateWithLifecycle()
     val modelState by model.model.collectAsStateWithLifecycle()
@@ -113,8 +119,10 @@ internal fun SettingsScreen(back: () -> Unit, model: RecipeTranslationViewModel)
 
         HorizontalDivider(color = colors.outlineVariant)
         Text(stringResource(R.string.settings_help), style = Type.section)
+        SettingsLink(R.string.faq_title, openFaq)
+        SettingsLink(R.string.feedback_title, openFeedback)
         HorizontalDivider(color = colors.outlineVariant)
-        Text(stringResource(R.string.settings_about), style = Type.section)
+        SettingsLink(R.string.settings_about, openAbout)
     }
 
     if (confirmDownload) TranslationDownloadDialog(
@@ -128,4 +136,13 @@ internal fun SettingsScreen(back: () -> Unit, model: RecipeTranslationViewModel)
             visualRussian = false
         }
     )
+}
+
+@Composable
+private fun SettingsLink(label: Int, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = Layout.touch).clickable(onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(stringResource(label), Modifier.weight(1f), style = Type.body)
+        Text("›", style = Type.section, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }

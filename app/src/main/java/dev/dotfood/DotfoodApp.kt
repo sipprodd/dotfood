@@ -32,7 +32,8 @@ import androidx.navigation.compose.*
 import kotlinx.coroutines.delay
 
 private enum class Route(val label: Int?) {
-    Catalog(R.string.home), RecipeDetails(null), Favorites(R.string.favorites), Crafting(R.string.crafting), Settings(null)
+    Catalog(R.string.home), RecipeDetails(null), Favorites(R.string.favorites), Crafting(R.string.crafting),
+    Settings(null), Faq(null), Feedback(null), About(null)
 }
 
 private val tabs = listOf(Route.Crafting, Route.Catalog, Route.Favorites)
@@ -62,7 +63,6 @@ fun DotfoodApp() {
     val changeFavorite: (String, Boolean) -> Unit = { id, saved -> favoritesModel.setSaved(id, saved) }
     val entry by controller.currentBackStackEntryAsState()
     val current = entry?.destination?.route ?: Route.Catalog.name
-    val showingRecipe = current.substringBefore('/') == Route.RecipeDetails.name
     val offerAllowed = russian && current == Route.Catalog.name
     LaunchedEffect(offerAllowed, modelState) {
         translation.updateOffer(offerAllowed)
@@ -94,8 +94,17 @@ fun DotfoodApp() {
                 }
                 composable(Route.Crafting.name) { CraftingScreen(favorites, openRecipe, changeFavorite) }
                 composable(Route.Settings.name) {
-                    SettingsScreen(back = { controller.popBackStack() }, model = translation)
+                    SettingsScreen(
+                        back = { controller.popBackStack() },
+                        openFaq = { controller.navigate(Route.Faq.name) },
+                        openFeedback = { controller.navigate(Route.Feedback.name) },
+                        openAbout = { controller.navigate(Route.About.name) },
+                        model = translation
+                    )
                 }
+                composable(Route.Faq.name) { FaqScreen { controller.popBackStack() } }
+                composable(Route.Feedback.name) { FeedbackScreen { controller.popBackStack() } }
+                composable(Route.About.name) { AboutScreen { controller.popBackStack() } }
                 composable(
                     "${Route.RecipeDetails.name}/{id}",
                     arguments = listOf(navArgument("id") { type = NavType.StringType })
@@ -111,7 +120,7 @@ fun DotfoodApp() {
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
         if (offerAllowed && offer) TranslationOffer(translation::download, translation::dismissOffer)
-        if (!showingRecipe && current != Route.Settings.name) {
+        if (tabs.any { it.name == current }) {
             FloatingTabs(current, Modifier.align(Alignment.CenterHorizontally)) { route ->
                 if (current == route.name && route == Route.Catalog) {
                     catalogReset++
@@ -180,7 +189,7 @@ private fun FloatingTabs(current: String, modifier: Modifier, onSelect: (Route) 
                             Route.Catalog -> Box(Modifier.size(10.dp).background(tint, CircleShape))
                             Route.Favorites -> Icon(painterResource(R.drawable.ic_heart), null, tint = tint)
                             Route.Crafting -> Icon(painterResource(R.drawable.ic_crafting), null, tint = tint)
-                            Route.RecipeDetails, Route.Settings -> Unit
+                            Route.RecipeDetails, Route.Settings, Route.Faq, Route.Feedback, Route.About -> Unit
                         }
                         if (selected) {
                             Spacer(Modifier.width(Layout.inlineGap))

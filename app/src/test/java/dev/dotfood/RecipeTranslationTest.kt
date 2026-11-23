@@ -96,6 +96,40 @@ class RecipeTranslationTest {
     }
 
     @Test
+    fun visibleTitlesShareWorkAndUseSeparateCacheWithoutChangingRecipes() = runBlocking {
+        val cache = Cache()
+        val engine = Engine(installed = true)
+        val repository = RecipeTranslationRepository(engine, cache)
+        val snapshot = Json.encodeToString(recipe)
+
+        val first = async { repository.translateTitle(recipe.name) }
+        val second = async { repository.translateTitle(recipe.name) }
+        assertEquals("ru:Soup", first.await())
+        assertEquals(first.await(), second.await())
+        assertEquals(1, engine.sessions)
+        assertEquals(setOf("ru-title"), cache.languages)
+        assertEquals("Soup", recipe.name)
+        assertEquals(snapshot, Json.encodeToString(recipe))
+
+        val restarted = RecipeTranslationRepository(Engine(), cache)
+        assertEquals("ru:Soup", restarted.translateTitle("Soup"))
+        assertEquals("ru:New soup", repository.translateTitle("New soup"))
+        assertEquals(2, engine.sessions)
+
+        repository.translate(recipe)
+        assertEquals(setOf("ru-title", "ru"), cache.languages)
+    }
+
+    @Test
+    fun visibleTitleNeverDownloadsMissingModel() = runBlocking {
+        val engine = Engine()
+        val repository = RecipeTranslationRepository(engine, Cache())
+        assertTrue(runCatching { repository.translateTitle("Soup") }
+            .exceptionOrNull() is TranslationModelMissing)
+        assertEquals(0, engine.downloads)
+    }
+
+    @Test
     fun translatingCannotChangeFavoriteSnapshotCraftingOrAllergenInputs() = runBlocking {
         val before = Json.encodeToString(recipe)
         val repository = RecipeTranslationRepository(Engine(installed = true), Cache()) { "Молоко" }

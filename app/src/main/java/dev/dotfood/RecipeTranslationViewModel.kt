@@ -140,9 +140,10 @@ internal class RecipeTranslationViewModel(application: Application) : AndroidVie
         save(preference.copy(enabled = true))
     }
 
-    fun download() {
+    fun download() = download(enableAfterDownload = true)
+
+    fun download(enableAfterDownload: Boolean) {
         if (mutableModel.value in setOf(TranslationModelState.Checking, TranslationModelState.Downloading)) return
-        enable()
         mutableModel.value = TranslationModelState.Downloading
         val application = getApplication<Application>()
         viewModelScope.launch {
@@ -152,7 +153,9 @@ internal class RecipeTranslationViewModel(application: Application) : AndroidVie
                     true
                 } ?: false
                 mutableModel.value = checkModel()
-                if (!finished || mutableModel.value != TranslationModelState.Ready) {
+                if (finished && mutableModel.value == TranslationModelState.Ready) {
+                    if (enableAfterDownload) enable()
+                } else {
                     messages.trySend(R.string.translation_download_error)
                 }
             } catch (_: TranslationNetworkUnavailable) {
@@ -168,6 +171,8 @@ internal class RecipeTranslationViewModel(application: Application) : AndroidVie
     }
 
     suspend fun translate(recipe: Recipe): RecipeTranslation = repository.translate(recipe)
+
+    suspend fun translateTitle(title: String): String = repository.translateTitle(title)
 
     private suspend fun checkModel(): TranslationModelState = try {
         if (repository.modelAvailable()) TranslationModelState.Ready else TranslationModelState.Missing

@@ -67,6 +67,7 @@ fun DotfoodApp() {
         translation.updateOffer(offerAllowed)
     }
     val colors = MaterialTheme.colorScheme
+    CompositionLocalProvider(LocalRecipeTranslationModel provides translation) {
     Column(
         Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
@@ -110,6 +111,7 @@ fun DotfoodApp() {
                 }
             }
         }
+    }
     }
 }
 

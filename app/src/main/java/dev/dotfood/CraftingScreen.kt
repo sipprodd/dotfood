@@ -380,7 +380,7 @@ private fun CraftingResultCard(
                 Box(Modifier.size(56.dp).clip(Layout.field).background(colors.surfaceContainerHigh)) {
                     RecipePhoto(match.recipe.photo)
                 }
-                Text(match.recipe.name, Modifier.weight(1f), style = Type.card, color = colors.onSurface,
+                Text(visibleRecipeTitle(match.recipe), Modifier.weight(1f), style = Type.card, color = colors.onSurface,
                     maxLines = 3, overflow = TextOverflow.Ellipsis)
                 FavoriteButton(saved, enabled, save)
             }

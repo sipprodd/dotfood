@@ -152,13 +152,11 @@ private fun TranslatableRecipeContent(
                 showTranslation -> choice = "$language:original"
                 modelState == TranslationModelState.Ready -> {
                     choice = "$language:russian"
-                    model.enable()
                     retry++
                 }
                 else -> confirm = true
             }
         }
-        if (showTranslation) TranslationAttribution()
         if (wantsRussian && failed) {
             Text(stringResource(R.string.translation_error), style = Type.caption,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -169,7 +167,7 @@ private fun TranslatableRecipeContent(
             onConfirm = {
                 confirm = false
                 choice = "$language:russian"
-                model.download()
+                model.download(enableAfterDownload = false)
             },
             onDismiss = { confirm = false }
         )
@@ -198,11 +196,13 @@ private fun RecipeContent(
         Text(metadata.joinToString(" · "), style = Type.body, color = colors.onSurfaceVariant)
     }
 
-    translationControls()
-
     Spacer(Modifier.height(Layout.grid))
-    Text(stringResource(R.string.ingredients), Modifier.semantics { heading() },
-        style = Type.section, color = colors.onBackground)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Text(stringResource(R.string.ingredients), Modifier.weight(1f).semantics { heading() },
+            style = Type.section, color = colors.onBackground)
+        translationControls()
+    }
+    if (translation != null) TranslationAttribution()
     if (recipe.ingredients.isEmpty()) {
         Text(stringResource(R.string.ingredients_missing), style = Type.body, color = colors.onSurfaceVariant)
     } else {

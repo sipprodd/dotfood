@@ -77,6 +77,25 @@ internal class RecipeTranslationRepository(
         }
     }
 
+    suspend fun translateTitle(title: String): String = withContext(Dispatchers.IO) {
+        if (title.isBlank()) return@withContext title
+        lock.withLock {
+            // The title key is content based: equal titles share work and survive restarts.
+            val hash = MessageDigest.getInstance("SHA-256")
+                .digest(title.encodeToByteArray()).joinToString("") { "%02x".format(it) }
+            val id = "title:$hash"
+            val version = "$TITLE_FORMAT:$hash"
+            cache.read(id, TITLE_LANGUAGE, version)?.let { payload ->
+                try { return@withLock Json.decodeFromString<String>(payload) }
+                catch (_: SerializationException) { /* Rebuild only this cache entry. */ }
+            }
+            if (!engine.modelAvailable()) throw TranslationModelMissing()
+            val translated = engine.withTranslator { translate -> translate(title) }
+            cache.write(id, TITLE_LANGUAGE, version, Json.encodeToString(translated))
+            translated
+        }
+    }
+
     private fun decode(payload: String): RecipeTranslation? = try {
         Json.decodeFromString<RecipeTranslation>(payload)
     } catch (_: SerializationException) {
@@ -86,5 +105,7 @@ internal class RecipeTranslationRepository(
     private companion object {
         // Increment when the translation pipeline changes.
         const val TRANSLATION_FORMAT = 1
+        const val TITLE_FORMAT = 1
+        const val TITLE_LANGUAGE = "ru-title"
     }
 }

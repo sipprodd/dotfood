@@ -45,7 +45,7 @@ internal fun RecipeCard(
                 FavoriteButton(marked, markEnabled, onMarkChange, Modifier.align(Alignment.TopEnd))
             }
             Column(Modifier.padding(Layout.gap)) {
-                Text(recipe.name, style = Type.card, color = colors.onSurface, minLines = 2,
+                Text(visibleRecipeTitle(recipe), style = Type.card, color = colors.onSurface, minLines = 2,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(Layout.grid))
                 Text(recipe.category?.let { categoryLabel(it) }.orEmpty(), style = Type.caption, color = colors.onSurfaceVariant,

@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -103,6 +104,12 @@ internal fun Catalog(
                 onRemove = { section, label -> filters = filters.toggle(section, label) },
                 onFocus = { inputFocused.value = it }
             )
+        }
+        if (state.allergenCheckIncomplete) {
+            item(key = "allergen-check-incomplete", span = { GridItemSpan(maxLineSpan) }) {
+                Text(stringResource(R.string.allergen_check_incomplete),
+                    style = Type.caption, color = colors.onSurfaceVariant)
+            }
         }
         items(state.recipes, key = { "meal-${it.id}" }, contentType = { "recipe" }) { recipe ->
             RecipeCard(

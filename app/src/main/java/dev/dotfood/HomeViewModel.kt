@@ -13,6 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
@@ -27,7 +28,8 @@ internal data class CatalogState(
     val error: Boolean = false,
     val hasMore: Boolean = false,
     val criteria: SearchCriteria = SearchCriteria(),
-    val allergens: Set<ExcludedAllergen> = emptySet()
+    val allergens: Set<ExcludedAllergen> = emptySet(),
+    val allergenCheckIncomplete: Boolean = false
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -63,10 +65,19 @@ internal class HomeViewModel : ViewModel() {
             result.first == request -> result.second
             else -> CatalogState(criteria = criteria)
         }
-        if (allergens.isEmpty()) current else current.copy(
-            recipes = current.recipes.filterNot { recipe -> allergens.any { it.occursIn(recipe) } },
-            allergens = allergens
-        )
+        current.copy(allergens = allergens)
+    }.distinctUntilChanged().transformLatest { current ->
+        if (current.allergens.isEmpty()) {
+            emit(current)
+        } else if (current.loading) {
+            emit(current.copy(recipes = emptyList()))
+        } else if (current.recipes.isEmpty()) {
+            emit(current)
+        } else {
+            emit(current.copy(recipes = emptyList(), loading = true))
+            val result = repository.checkAllergens(current.recipes, current.allergens)
+            emit(current.copy(recipes = result.recipes, allergenCheckIncomplete = result.incomplete))
+        }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, CatalogState())
     private var categories = emptyList<String>()
     private var nextIndex = 0

@@ -25,7 +25,8 @@ data class Recipe(
     val ingredients: List<RecipeIngredient> = emptyList(),
     val instructions: List<CookingInstruction> = emptyList(),
     val videoUrl: String? = null,
-    val sourceUrl: String? = null
+    val sourceUrl: String? = null,
+    val ingredientsChecked: Boolean = false
 )
 
 @Serializable
@@ -146,15 +147,22 @@ class MealRepository {
         val recipeId = MEAL_ID_PREFIX + sourceId
         (details.get(recipeId) ?: craftingDetails.get(recipeId))?.let { return@withContext it }
         api.lookup(sourceId)?.meals.orEmpty().filterNotNull().firstNotNullOfOrNull { dto ->
-            dto.toRecipe()?.takeIf { it.id == recipeId }
+            dto.toRecipe(fromDetails = true)?.takeIf { it.id == recipeId }
         }?.also { details.put(recipeId, it) }
     }
 
     suspend fun search(name: String): List<Recipe> = withContext(Dispatchers.IO) {
         if (name.isBlank()) emptyList()
-        else api.search(name.trim())?.meals.orEmpty().mapNotNull { it?.toRecipe() }
+        else api.search(name.trim())?.meals.orEmpty().mapNotNull { it?.toRecipe(fromDetails = true) }
             .distinctBy { it.id }.onEach { details.put(it.id, it) }
     }
+
+    internal suspend fun checkAllergens(
+        candidates: List<Recipe>,
+        exclusions: Set<ExcludedAllergen>
+    ): AllergenResults = checkAllergenCandidates(
+        candidates, exclusions, details.snapshot() + craftingDetails.snapshot(), ::recipe
+    )
 
     internal suspend fun find(query: String, filters: RecipeFilters): List<Recipe> = withContext(Dispatchers.IO) {
         var matches = if (query.isEmpty()) null else search(query).associateBy(Recipe::id)
@@ -206,17 +214,26 @@ private fun String?.clean() = this?.trim()?.takeIf(String::isNotEmpty)
 private fun List<CategoryDto?>?.names() =
     orEmpty().mapNotNull { it?.strCategory.clean() }.distinct().sorted()
 
-private fun MealDto.toRecipe(category: String? = null, area: String? = null): Recipe? {
+internal fun MealDto.toRecipe(
+    category: String? = null,
+    area: String? = null,
+    fromDetails: Boolean = false
+): Recipe? {
     val id = idMeal.clean() ?: return null
     val name = strMeal.clean() ?: return null
+    val names = ingredientNames().map { it.clean() }
+    val measures = ingredientMeasures().map { it.clean() }
+    val lastIngredient = names.indexOfLast { it != null }
     return Recipe(
         MEAL_ID_PREFIX + id, name, strMealThumb.clean(), strCategory.clean() ?: category,
         strArea.clean() ?: area,
-        ingredients = ingredientNames().zip(ingredientMeasures()).mapNotNull { (ingredient, measure) ->
-            ingredient.clean()?.let { RecipeIngredient(it, measure.clean()) }
+        ingredients = names.zip(measures).mapNotNull { (ingredient, measure) ->
+            ingredient?.let { RecipeIngredient(it, measure) }
         },
         instructions = RecipeInstructionParser.parse(strInstructions),
         videoUrl = strYoutube.clean(),
-        sourceUrl = strSource.clean()
+        sourceUrl = strSource.clean(),
+        ingredientsChecked = fromDetails && lastIngredient >= 0 &&
+            names.indices.none { names[it] == null && (it <= lastIngredient || measures[it] != null) }
     )
 }

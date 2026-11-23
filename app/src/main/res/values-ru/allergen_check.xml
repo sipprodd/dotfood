@@ -1,0 +1,3 @@
+<resources>
+    <string name="allergen_check_incomplete">Часть рецептов скрыта, поскольку их состав не удалось проверить.</string>
+</resources>

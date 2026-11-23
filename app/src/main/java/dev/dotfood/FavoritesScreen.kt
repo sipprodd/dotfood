@@ -10,6 +10,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 
 @Composable
 internal fun FavoritesScreen(
@@ -28,22 +32,22 @@ internal fun FavoritesScreen(
         verticalArrangement = Arrangement.spacedBy(Layout.gap)
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
-            Text("Избранное", style = Type.display, color = colors.onBackground)
+            Text(stringResource(R.string.favorites), Modifier.semantics { heading() },
+                style = Type.display, color = colors.onBackground)
         }
         when {
             state.loadError -> item(span = { GridItemSpan(maxLineSpan) }) {
-                RetryMessage("Не удалось загрузить избранное.", retry)
+                RetryMessage(stringResource(R.string.favorite_load_error), retry)
             }
             state.recipes == null -> item(span = { GridItemSpan(maxLineSpan) }) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
+                val label = stringResource(R.string.loading_favorites)
+                LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = label })
             }
             recipes.isEmpty() && state.unreadableIds.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(Layout.grid)) {
-                    Text("Пока нет избранных рецептов", style = Type.section, color = colors.onBackground)
-                    Text(
-                        "Нажмите на сердечко, чтобы сохранить понравившийся рецепт",
-                        style = Type.body, color = colors.onSurfaceVariant
-                    )
+                    Text(stringResource(R.string.favorites_empty), style = Type.section, color = colors.onBackground)
+                    Text(stringResource(R.string.favorites_empty_hint),
+                        style = Type.body, color = colors.onSurfaceVariant)
                 }
             }
         }

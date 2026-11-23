@@ -14,20 +14,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import android.net.Uri
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.*
 
-private enum class Route(val title: String) {
-    Catalog("Каталог"), RecipeDetails("Рецепт"), Favorites("Избранное"), Crafting("Крафтовый стол")
+private enum class Route(val label: Int?) {
+    Catalog(R.string.home), RecipeDetails(null), Favorites(R.string.favorites), Crafting(R.string.crafting)
 }
 
 private val tabs = listOf(Route.Crafting, Route.Catalog, Route.Favorites)
@@ -37,9 +41,11 @@ fun DotfoodApp() {
     var catalogReset by rememberSaveable { mutableIntStateOf(0) }
     val favoritesModel: FavoritesViewModel = viewModel()
     val favorites by favoritesModel.state.collectAsStateWithLifecycle()
-    val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(favoritesModel) {
-        favoritesModel.errors.collect { snackbar.showSnackbar(it) }
+    val locales = LocalConfiguration.current.locales
+    val snackbar = remember(locales) { SnackbarHostState() }
+    val context = LocalContext.current
+    LaunchedEffect(favoritesModel, context, locales) {
+        favoritesModel.errors.collect { snackbar.showSnackbar(context.getString(it)) }
     }
     val controller = rememberNavController()
     val openRecipe: (String) -> Unit = { id ->
@@ -102,7 +108,7 @@ internal fun BrandHeader(modifier: Modifier = Modifier.padding(horizontal = Layo
             Modifier.fillMaxWidth().padding(vertical = Layout.gap),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("dotfood", style = Type.brand, color = colors.onBackground)
+            Text(stringResource(R.string.app_name), style = Type.brand, color = colors.onBackground)
             Spacer(Modifier.width(Layout.grid))
             Box(Modifier.size(8.dp).background(colors.primary, CircleShape))
         }
@@ -118,31 +124,36 @@ private fun FloatingTabs(current: String, modifier: Modifier, onSelect: (Route) 
         shape = Layout.navigation, color = colors.surface,
         border = BorderStroke(1.dp, colors.outlineVariant), shadowElevation = 3.dp
     ) {
-        Row(Modifier.selectableGroup().padding(Layout.grid), verticalAlignment = Alignment.CenterVertically) {
-            tabs.forEach { route ->
-                val selected = current == route.name
-                val label = if (route == Route.Catalog) "Главная" else route.title
-                val background by animateColorAsState(
-                    if (selected) colors.primary else Color.Transparent, tween(Motion.select)
-                )
-                val tint = if (selected) colors.onPrimary else colors.onSurfaceVariant
-                Row(
-                    Modifier.clip(CircleShape).background(background)
-                        .selectable(selected, role = Role.Tab, onClick = { onSelect(route) })
-                        .semantics { contentDescription = label }
-                        .sizeIn(minHeight = 48.dp, minWidth = 48.dp)
-                        .padding(horizontal = Layout.gap),
-                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
-                ) {
-                    when (route) {
-                        Route.Catalog -> Box(Modifier.size(10.dp).background(tint, CircleShape))
-                        Route.Favorites -> Icon(painterResource(R.drawable.ic_heart), null, tint = tint)
-                        Route.Crafting -> Icon(painterResource(R.drawable.ic_crafting), null, tint = tint)
-                        Route.RecipeDetails -> Unit
-                    }
-                    if (selected) {
-                        Spacer(Modifier.width(8.dp))
-                        Text(label, style = Type.caption, color = tint)
+        BoxWithConstraints(Modifier.padding(Layout.grid)) {
+            val activeWidth = (maxWidth - Layout.touch * 2).coerceAtLeast(Layout.touch)
+            Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+                tabs.forEach { route ->
+                    val selected = current == route.name
+                    val label = stringResource(requireNotNull(route.label))
+                    val background by animateColorAsState(
+                        if (selected) colors.primary else Color.Transparent, tween(Motion.select)
+                    )
+                    val tint = if (selected) colors.onPrimary else colors.onSurfaceVariant
+                    Row(
+                        Modifier.widthIn(max = if (selected) activeWidth else Layout.touch)
+                            .clip(CircleShape).background(background)
+                            .selectable(selected, role = Role.Tab, onClick = { onSelect(route) })
+                            .semantics { contentDescription = label }
+                            .sizeIn(minHeight = Layout.touch, minWidth = Layout.touch)
+                            .padding(horizontal = Layout.inlineGap),
+                        horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        when (route) {
+                            Route.Catalog -> Box(Modifier.size(10.dp).background(tint, CircleShape))
+                            Route.Favorites -> Icon(painterResource(R.drawable.ic_heart), null, tint = tint)
+                            Route.Crafting -> Icon(painterResource(R.drawable.ic_crafting), null, tint = tint)
+                            Route.RecipeDetails -> Unit
+                        }
+                        if (selected) {
+                            Spacer(Modifier.width(Layout.inlineGap))
+                            Text(label, Modifier.weight(1f, fill = false), style = Type.caption, color = tint,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
             }

@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -47,7 +48,7 @@ internal fun RecipeCard(
                 Text(recipe.name, style = Type.card, color = colors.onSurface, minLines = 2,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(Layout.grid))
-                Text(recipe.category?.let(::categoryLabel).orEmpty(), style = Type.caption, color = colors.onSurfaceVariant,
+                Text(recipe.category?.let { categoryLabel(it) }.orEmpty(), style = Type.caption, color = colors.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -67,7 +68,7 @@ internal fun FavoriteButton(
         Box(Modifier.size(32.dp).background(colors.surface, CircleShape), contentAlignment = Alignment.Center) {
             Icon(
                 if (saved) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                if (saved) "Удалить из избранного" else "Сохранить в избранное",
+                stringResource(if (saved) R.string.favorite_remove else R.string.favorite_add),
                 Modifier.size(20.dp),
                 tint = if (saved) colors.primary else colors.onSurface
             )
@@ -84,7 +85,7 @@ internal fun BoxScope.RecipePhoto(url: String?) {
         contentScale = ContentScale.Crop, onError = { failed = true }, onSuccess = { failed = false }
     )
     if (failed || url == null) {
-        Text("Нет фото", Modifier.align(Alignment.Center), style = Type.caption,
+        Text(stringResource(R.string.no_photo), Modifier.align(Alignment.Center).padding(Layout.grid), style = Type.caption,
             color = colors.onSurfaceVariant)
     }
 }

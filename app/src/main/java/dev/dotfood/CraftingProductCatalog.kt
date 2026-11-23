@@ -21,9 +21,9 @@ internal data class CraftingProduct(
     val conditional: List<String>,
     val synonyms: List<String>
 ) {
-    fun matchesQuery(query: String, russianName: String, englishName: String): Boolean {
+    fun matchesQuery(query: String, vararg displayNames: String): Boolean {
         val term = normalizeProduct(query)
-        return (listOf(russianName, englishName) + synonyms + reliable + conditional).any {
+        return (displayNames.toList() + synonyms + reliable + conditional).any {
             normalizeProduct(it).contains(term)
         }
     }

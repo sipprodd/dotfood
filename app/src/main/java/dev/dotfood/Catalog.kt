@@ -18,6 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -89,7 +92,7 @@ internal fun Catalog(
         item(key = "heading", span = { GridItemSpan(maxLineSpan) }) {
             Column {
                 BrandHeader(Modifier.fillMaxWidth())
-                Text("Каталог\nрецептов", Modifier.padding(top = Layout.margin),
+                Text(stringResource(R.string.catalog), Modifier.padding(top = Layout.margin).semantics { heading() },
                     style = Type.display.copy(lineHeight = 42.sp), color = colors.onBackground)
             }
         }
@@ -120,19 +123,25 @@ internal fun Catalog(
             }
         }
         if (state.loading) {
+            if (state.recipes.isEmpty()) {
+                item(key = "loading", span = { GridItemSpan(maxLineSpan) }) {
+                    val label = stringResource(R.string.loading_recipes)
+                    LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = label })
+                }
+            }
             items(if (state.recipes.isEmpty()) 6 else 2, contentType = { "skeleton" }) { Skeleton() }
         } else if (state.error) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 RetryMessage(
-                    if (state.recipes.isEmpty()) "Не удалось загрузить каталог. Проверьте соединение."
-                    else "Часть категорий не загрузилась. Проверьте соединение.", home::retry
+                    stringResource(if (state.recipes.isEmpty()) R.string.load_catalog_error else R.string.load_categories_error),
+                    home::retry
                 )
             }
         } else if (state.recipes.isEmpty()) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(
-                    if (criteria.active || allergens.isNotEmpty()) "По вашему запросу блюда не найдены."
-                    else "Блюд пока нет.",
+                    stringResource(if (criteria.active || allergens.isNotEmpty()) R.string.no_results else R.string.no_recipes),
+                    Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     style = Type.body, color = colors.onSurfaceVariant
                 )
             }
@@ -153,8 +162,7 @@ internal fun Catalog(
 @Composable
 private fun Skeleton() {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.fillMaxWidth().clip(Layout.card).background(colors.surface)
-        .semantics { contentDescription = "Загрузка блюда" }) {
+    Column(Modifier.fillMaxWidth().clip(Layout.card).background(colors.surface)) {
         Spacer(Modifier.fillMaxWidth().aspectRatio(1.25f).background(colors.surfaceContainerHigh))
         Column(Modifier.padding(Layout.gap), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Spacer(Modifier.fillMaxWidth(.8f).height(16.dp).background(colors.surfaceContainerHigh, CircleShape))
@@ -165,8 +173,9 @@ private fun Skeleton() {
 
 @Composable
 internal fun RetryMessage(message: String, retry: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(Layout.grid)) {
+    Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(Layout.grid)) {
         Text(message, style = Type.body, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(onClick = retry) { Text("Повторить") }
+        Button(onClick = retry) { Text(stringResource(R.string.retry)) }
     }
 }

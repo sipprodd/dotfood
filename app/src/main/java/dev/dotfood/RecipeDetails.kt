@@ -15,7 +15,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringArrayResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -40,6 +45,7 @@ internal fun RecipeDetails(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val linkError = stringResource(R.string.link_error)
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -49,7 +55,7 @@ internal fun RecipeDetails(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = back) {
-                    Text("Назад", style = Type.body, color = colors.onBackground)
+                    Text(stringResource(R.string.back), style = Type.body, color = colors.onBackground)
                 }
                 val recipe = (state as? RecipeDetailsState.Loaded)?.recipe
                 if (recipe != null) {
@@ -62,11 +68,14 @@ internal fun RecipeDetails(
                 verticalArrangement = Arrangement.spacedBy(Layout.gap)
             ) {
                 when (val current = state) {
-                    RecipeDetailsState.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                    RecipeDetailsState.Missing -> Text("Рецепт не найден.", style = Type.body,
+                    RecipeDetailsState.Loading -> {
+                        val label = stringResource(R.string.loading_recipe)
+                        LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = label })
+                    }
+                    RecipeDetailsState.Missing -> Text(stringResource(R.string.recipe_missing), style = Type.body,
                         color = colors.onSurfaceVariant)
                     RecipeDetailsState.Error -> RetryMessage(
-                        "Не удалось загрузить рецепт. Проверьте соединение.", model::retry
+                        stringResource(R.string.recipe_load_error), model::retry
                     )
                     is RecipeDetailsState.Loaded -> RecipeContent(
                         current.recipe, checked, model::setIngredientChecked
@@ -74,9 +83,9 @@ internal fun RecipeDetails(
                         try {
                             context.startActivity(Intent(Intent.ACTION_VIEW, url))
                         } catch (_: ActivityNotFoundException) {
-                            scope.launch { snackbar.showSnackbar("Не удалось открыть ссылку.") }
+                            scope.launch { snackbar.showSnackbar(linkError) }
                         } catch (_: SecurityException) {
-                            scope.launch { snackbar.showSnackbar("Не удалось открыть ссылку.") }
+                            scope.launch { snackbar.showSnackbar(linkError) }
                         }
                     }
                 }
@@ -100,30 +109,31 @@ private fun RecipeContent(
                 .background(colors.surfaceContainerHigh)
         ) { RecipePhoto(photo) }
     }
-    Text(recipe.name, style = Type.display, color = colors.onBackground)
-    val metadata = listOfNotNull(recipe.category?.let(::categoryLabel), recipe.area)
+    Text(recipe.name, Modifier.semantics { heading() }, style = Type.display, color = colors.onBackground)
+    val metadata = listOfNotNull(recipe.category?.let { categoryLabel(it) }, recipe.area?.let { cuisineLabel(it) })
     if (metadata.isNotEmpty()) {
         Text(metadata.joinToString(" · "), style = Type.body, color = colors.onSurfaceVariant)
     }
 
     Spacer(Modifier.height(Layout.grid))
-    Text("Ингредиенты", style = Type.section, color = colors.onBackground)
+    Text(stringResource(R.string.ingredients), Modifier.semantics { heading() },
+        style = Type.section, color = colors.onBackground)
     if (recipe.ingredients.isEmpty()) {
-        Text("Состав не указан.", style = Type.body, color = colors.onSurfaceVariant)
+        Text(stringResource(R.string.ingredients_missing), style = Type.body, color = colors.onSurfaceVariant)
     } else {
         Surface(shape = Layout.card, color = colors.surface) {
             Column(Modifier.fillMaxWidth()) {
                 recipe.ingredients.forEachIndexed { index, ingredient ->
                     val prepared = index in checked
                     Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        Modifier.fillMaxWidth().heightIn(min = Layout.touch)
                             .toggleable(prepared, role = Role.Checkbox) { onCheck(index, it) }
                             .padding(horizontal = Layout.gap, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(Layout.gap),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Checkbox(checked = prepared, onCheckedChange = null)
-                        Column {
+                        Column(Modifier.weight(1f)) {
                             Text(
                                 ingredient.name, style = Type.body,
                                 color = if (prepared) colors.onSurfaceVariant else colors.onSurface,
@@ -142,9 +152,10 @@ private fun RecipeContent(
         }
     }
     Spacer(Modifier.height(Layout.grid))
-    Text("Приготовление", style = Type.section, color = colors.onBackground)
+    Text(stringResource(R.string.instructions), Modifier.semantics { heading() },
+        style = Type.section, color = colors.onBackground)
     if (recipe.instructions.isEmpty()) {
-        Text("Инструкция не указана.", style = Type.body, color = colors.onSurfaceVariant)
+        Text(stringResource(R.string.instructions_missing), style = Type.body, color = colors.onSurfaceVariant)
     }
     recipe.instructions.forEach { instruction ->
         when (instruction) {
@@ -152,8 +163,10 @@ private fun RecipeContent(
                 horizontalArrangement = Arrangement.spacedBy(Layout.gap),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(instruction.number.toString().padStart(2, '0'), style = Type.card, color = colors.primary)
-                Text(instruction.text, Modifier.weight(1f), style = Type.body, color = colors.onBackground)
+                Text(stringResource(R.string.instruction_number, instruction.number),
+                    Modifier.widthIn(min = 24.dp).alignByBaseline(), style = Type.card, color = colors.primary)
+                Text(instruction.text, Modifier.weight(1f).alignByBaseline(),
+                    style = Type.body, color = colors.onBackground)
             }
             is CookingInstruction.Tip -> CookingNote(instruction.text)
             is CookingInstruction.Serving -> CookingNote(instruction.text, serving = true)
@@ -163,12 +176,12 @@ private fun RecipeContent(
 
     webUri(recipe.videoUrl)?.let { uri ->
         Button(onClick = { openLink(uri) }, modifier = Modifier.fillMaxWidth()) {
-            Text("Смотреть видео")
+            Text(stringResource(R.string.watch_video))
         }
     }
     webUri(recipe.sourceUrl)?.let { uri ->
         OutlinedButton(onClick = { openLink(uri) }, modifier = Modifier.fillMaxWidth()) {
-            Text("Источник рецепта", color = colors.onSurface)
+            Text(stringResource(R.string.recipe_source), color = colors.onSurface)
         }
     }
 }
@@ -193,7 +206,8 @@ private fun CookingNote(text: String, serving: Boolean = false) {
                 if (!serving) {
                     Icon(painterResource(R.drawable.ic_tip), null, Modifier.size(18.dp), tint = colors.primary)
                 }
-                Text(if (serving) "Подача" else "Совет", style = Type.card, color = colors.primary)
+                Text(stringResource(if (serving) R.string.serving else R.string.tip),
+                    style = Type.card, color = colors.primary)
             }
             Text(text, style = Type.body)
         }
@@ -211,4 +225,12 @@ private fun webUri(value: String?): Uri? {
         parsed.host.isNullOrBlank() || parsed.userInfo != null
     ) return null
     return Uri.parse(parsed.toASCIIString()).normalizeScheme()
+}
+
+
+@Composable
+private fun cuisineLabel(area: String): String {
+    val section = FilterSection.Cuisine
+    return section.options.indexOf(area).takeIf { it >= 0 }
+        ?.let { stringArrayResource(section.labels)[it] } ?: area
 }

@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -86,10 +87,10 @@ internal fun CraftingScreen(
     }
     fun requirementName(ingredient: String) =
         CraftingProductCatalog.reliableProduct(ingredient)?.let { names.getValue(it.id) } ?: ingredient
-    val filtered = remember(query, category, searchNames) {
+    val filtered = remember(query, category, names, searchNames) {
         CraftingProductCatalog.products.filter { product ->
             val (russian, english) = searchNames.getValue(product.id)
-            (category == null || product.category == category) && product.matchesQuery(query, russian, english)
+            (category == null || product.category == category) && product.matchesQuery(query, names.getValue(product.id), russian, english)
         }
     }
     LaunchedEffect(pulse) {
@@ -311,7 +312,7 @@ private fun CraftingTabs(showRecipes: Boolean, count: Int, select: (Boolean) -> 
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    if (recipes) stringResource(R.string.craft_results, count) else stringResource(R.string.craft_products),
+                    if (recipes) pluralStringResource(R.plurals.craft_results, count, count) else stringResource(R.string.craft_products),
                     style = Type.card, color = if (active) colors.primary else colors.onSurfaceVariant,
                     textAlign = TextAlign.Center
                 )

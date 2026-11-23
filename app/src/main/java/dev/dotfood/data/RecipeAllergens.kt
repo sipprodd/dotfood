@@ -4,34 +4,27 @@ import java.util.Locale
 
 internal enum class AllergenStatus { Detected, NotDetected, Unknown }
 
-internal enum class ExcludedAllergen(val label: String, vararg ingredientNames: String) {
-    Milk("Без молока и молочных продуктов",
-        "milk", "butter", "buttermilk", "cheese", "cream", "yogurt", "yoghurt", "ghee",
+internal enum class ExcludedAllergen(vararg ingredientNames: String) {
+    Milk("milk", "butter", "buttermilk", "cheese", "cream", "yogurt", "yoghurt", "ghee",
         "whey", "casein", "caseinate", "curds", "kefir", "paneer", "mozzarella", "parmesan",
         "feta", "ricotta", "mascarpone", "cheddar", "crème fraîche"),
-    Eggs("Без яиц", "egg", "eggs", "albumen", "ovalbumin", "mayonnaise", "meringue"),
-    Fish("Без рыбы",
-        "fish", "salmon", "tuna", "cod", "anchovy", "anchovies", "sardine", "sardines",
+    Eggs("egg", "eggs", "albumen", "ovalbumin", "mayonnaise", "meringue"),
+    Fish("fish", "salmon", "tuna", "cod", "anchovy", "anchovies", "sardine", "sardines",
         "mackerel", "trout", "haddock", "halibut", "pollock", "tilapia", "herring", "dashi",
         "worcestershire sauce"),
-    Crustaceans("Без ракообразных",
-        "shrimp", "shrimps", "prawn", "prawns", "crab", "crabmeat", "lobster", "lobsters",
+    Crustaceans("shrimp", "shrimps", "prawn", "prawns", "crab", "crabmeat", "lobster", "lobsters",
         "crayfish", "crawfish", "langoustine", "langoustines", "krill"),
-    Molluscs("Без моллюсков",
-        "mussel", "mussels", "clam", "clams", "oyster", "oysters", "squid", "calamari",
+    Molluscs("mussel", "mussels", "clam", "clams", "oyster", "oysters", "squid", "calamari",
         "scallop", "scallops", "octopus", "cuttlefish", "cockles", "abalone", "escargot"),
-    Peanuts("Без арахиса", "peanut", "peanuts", "groundnut", "groundnuts", "arachis"),
-    TreeNuts("Без древесных орехов",
-        "almond", "almonds", "walnut", "walnuts", "cashew", "cashews", "hazelnut", "hazelnuts",
+    Peanuts("peanut", "peanuts", "groundnut", "groundnuts", "arachis"),
+    TreeNuts("almond", "almonds", "walnut", "walnuts", "cashew", "cashews", "hazelnut", "hazelnuts",
         "pecan", "pecans", "pistachio", "pistachios", "macadamia", "brazil nut", "brazil nuts",
         "pine nut", "pine nuts", "pignoli", "marzipan", "mixed nuts"),
-    Soy("Без сои",
-        "soy", "soya", "soybean", "soybeans", "edamame", "tofu", "tempeh", "miso", "tamari"),
-    Wheat("Без пшеницы",
-        "wheat", "durum", "semolina", "spelt", "farro", "einkorn", "emmer", "bulgur",
+    Soy("soy", "soya", "soybean", "soybeans", "edamame", "tofu", "tempeh", "miso", "tamari"),
+    Wheat("wheat", "durum", "semolina", "spelt", "farro", "einkorn", "emmer", "bulgur",
         "couscous", "seitan", "plain flour", "all purpose flour", "self raising flour",
         "self rising flour", "bread flour", "strong flour", "breadcrumbs", "bread crumbs", "panko"),
-    Sesame("Без кунжута", "sesame", "tahini", "tahina", "benne", "gingelly");
+    Sesame("sesame", "tahini", "tahina", "benne", "gingelly");
 
     private val aliases = ingredientNames.map { " ${it.normalized()} " }
 

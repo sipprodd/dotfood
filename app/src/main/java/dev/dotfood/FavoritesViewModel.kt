@@ -28,7 +28,7 @@ internal class FavoritesViewModel(application: Application) : AndroidViewModel(a
     private val meals = MealRepository()
     private val mutableState = MutableStateFlow(FavoritesState())
     val state = mutableState.asStateFlow()
-    private val messages = Channel<String>(Channel.BUFFERED)
+    private val messages = Channel<Int>(Channel.BUFFERED)
     val errors = messages.receiveAsFlow()
 
     init {
@@ -50,7 +50,7 @@ internal class FavoritesViewModel(application: Application) : AndroidViewModel(a
                     if (fullRecipe != null) {
                         repository.save(fullRecipe)
                     } else {
-                        changeFailed(id, "Рецепт не найден.")
+                        changeFailed(id, R.string.recipe_missing)
                     }
                 } else {
                     repository.remove(id)
@@ -58,7 +58,7 @@ internal class FavoritesViewModel(application: Application) : AndroidViewModel(a
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                changeFailed(id, if (saved) "Не удалось сохранить рецепт." else "Не удалось удалить рецепт.")
+                changeFailed(id, if (saved) R.string.favorite_save_error else R.string.favorite_remove_error)
             }
         }
     }
@@ -77,12 +77,12 @@ internal class FavoritesViewModel(application: Application) : AndroidViewModel(a
                 throw e
             } catch (_: Exception) {
                 mutableState.value = mutableState.value.copy(loadError = true)
-                messages.trySend("Не удалось загрузить избранное.")
+                messages.trySend(R.string.favorite_load_error)
             }
         }
     }
 
-    private fun changeFailed(id: String, message: String) {
+    private fun changeFailed(id: String, message: Int) {
         val current = mutableState.value
         mutableState.value = current.copy(pending = current.pending - id)
         messages.trySend(message)

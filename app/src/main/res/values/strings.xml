@@ -1,4 +1,10 @@
 <resources>
+    <string name="app_name" translatable="false">dotfood</string>
+    <string name="instruction_number" translatable="false">%1$02d</string>
+    <string name="loading_favorites">Loading favorites</string>
+    <string name="catalog">Recipe catalog</string>
+    <string name="home">Home</string>
+    <string name="favorites">Favorites</string>
     <string name="crafting">Crafting table</string>
     <string name="craft_full">All nine slots are occupied. Remove a product first.</string>
     <string name="craft_add_products">Add products to find recipes.</string>
@@ -12,11 +18,109 @@
     <string name="craft_empty_slot">Empty slot %1$d. Choose a product</string>
     <string name="craft_remove_slot">Remove %1$s</string>
     <string name="craft_only_complete">Only using selected products</string>
-    <string name="craft_results">Recipes (%1$d)</string>
     <string name="craft_products">Products</string>
     <string name="craft_progress">%1$d of %2$d ingredients</string>
     <string name="craft_ready">Ready to cook</string>
     <string name="craft_missing">Missing (%1$d): %2$s</string>
+    <string name="search_hint">Search recipes</string>
+    <string name="edit_search">Edit search</string>
     <string name="clear_search">Clear search</string>
+    <string name="filters">Filters</string>
+    <string name="filter_remove">Remove filter %1$s</string>
+    <string name="allergen_notice">Allergen data may be incomplete. Check the ingredients yourself.</string>
+    <string name="dish_type">Dish type</string>
+    <string name="cuisine">Cuisine</string>
+    <string name="ingredients">Ingredients</string>
+    <string name="allergens">Allergens</string>
     <string name="reset">Reset</string>
+    <string name="apply_filters">Apply</string>
+    <string name="show_filters">Show</string>
+    <string name="collapse_filters">Collapse</string>
+    <string name="load_catalog_error">Couldn’t load recipes. Check your connection.</string>
+    <string name="load_categories_error">Some categories couldn’t load. Check your connection.</string>
+    <string name="no_results">No recipes match your search.</string>
+    <string name="no_recipes">No recipes available yet.</string>
+    <string name="loading_recipes">Loading recipes</string>
+    <string name="retry">Retry</string>
+    <string name="favorite_add">Save to favorites</string>
+    <string name="favorite_remove">Remove from favorites</string>
+    <string name="no_photo">No photo</string>
+    <string name="favorite_load_error">Couldn’t load favorites.</string>
+    <string name="favorite_save_error">Couldn’t save the recipe.</string>
+    <string name="favorite_remove_error">Couldn’t remove the recipe.</string>
+    <string name="favorites_empty">No favorite recipes yet</string>
+    <string name="favorites_empty_hint">Tap the heart to save a recipe you like.</string>
+    <string name="back">Back</string>
+    <string name="recipe_missing">Recipe not found.</string>
+    <string name="recipe_load_error">Couldn’t load this recipe. Check your connection.</string>
+    <string name="link_error">Couldn’t open the link.</string>
+    <string name="ingredients_missing">No ingredients listed.</string>
+    <string name="instructions">Instructions</string>
+    <string name="instructions_missing">No instructions provided.</string>
+    <string name="watch_video">Watch video</string>
+    <string name="recipe_source">Recipe source</string>
+    <string name="serving">Serving</string>
+    <string name="tip">Tip</string>
+    <string name="loading_recipe">Loading recipe</string>
+    <string name="category_beef">Beef</string>
+    <string name="category_breakfast">Breakfast</string>
+    <string name="category_chicken">Chicken</string>
+    <string name="category_dessert">Dessert</string>
+    <string name="category_goat">Goat</string>
+    <string name="category_lamb">Lamb</string>
+    <string name="category_miscellaneous">Miscellaneous</string>
+    <string name="category_pasta">Pasta</string>
+    <string name="category_pork">Pork</string>
+    <string name="category_seafood">Seafood</string>
+    <string name="category_side">Side dishes</string>
+    <string name="category_starter">Starters</string>
+    <string name="category_vegan">Vegan</string>
+    <string name="category_vegetarian">Vegetarian</string>
+    <string-array name="dish_options">
+        <item>Beef</item>
+        <item>Chicken</item>
+        <item>Fish and seafood</item>
+        <item>Pasta</item>
+        <item>Breakfast</item>
+        <item>Starters</item>
+        <item>Side dishes</item>
+        <item>Desserts</item>
+        <item>Vegetarian dishes</item>
+    </string-array>
+    <string-array name="cuisine_options">
+        <item>Italian</item>
+        <item>Japanese</item>
+        <item>Indian</item>
+        <item>Mexican</item>
+        <item>French</item>
+        <item>Chinese</item>
+        <item>Thai</item>
+        <item>Greek</item>
+    </string-array>
+    <string-array name="ingredient_options">
+        <item>Chicken breast</item>
+        <item>Rice</item>
+        <item>Potatoes</item>
+        <item>Tomatoes</item>
+        <item>Garlic</item>
+        <item>Onion</item>
+        <item>Chickpeas</item>
+        <item>Mushrooms</item>
+    </string-array>
+    <string-array name="allergen_options">
+        <item>Exclude milk and dairy</item>
+        <item>Exclude eggs</item>
+        <item>Exclude fish</item>
+        <item>Exclude crustaceans</item>
+        <item>Exclude molluscs</item>
+        <item>Exclude peanuts</item>
+        <item>Exclude tree nuts</item>
+        <item>Exclude soy</item>
+        <item>Exclude wheat</item>
+        <item>Exclude sesame</item>
+    </string-array>
+    <plurals name="craft_results">
+        <item quantity="one">%1$d recipe</item>
+        <item quantity="other">%1$d recipes</item>
+    </plurals>
 </resources>

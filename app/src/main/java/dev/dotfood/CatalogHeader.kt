@@ -43,7 +43,8 @@ internal fun CatalogControls(
     filters: FilterSelection,
     onOpenFilters: () -> Unit,
     onRemove: (FilterSection, String) -> Unit,
-    onFocus: (Boolean) -> Unit
+    onFocus: (Boolean) -> Unit,
+    intro: MotionIntro
 ) {
     val colors = MaterialTheme.colorScheme
     val searchLabel = stringResource(R.string.search_hint)
@@ -64,7 +65,7 @@ internal fun CatalogControls(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                Modifier.weight(1f)
+                Modifier.weight(1f).introReveal(intro, 1200, 1550, 12f)
                     .background(colors.surfaceContainerHigh, Layout.field)
                     .border(1.dp, if (focused) colors.onSurfaceVariant else colors.outlineVariant, Layout.field),
                 verticalAlignment = Alignment.CenterVertically
@@ -120,7 +121,7 @@ internal fun CatalogControls(
             }
             Surface(
                 onClick = onOpenFilters,
-                modifier = Modifier.size(Layout.touch),
+                modifier = Modifier.size(Layout.touch).introReveal(intro, 1250, 1600, 12f),
                 shape = Layout.field,
                 color = colors.surfaceContainerHigh,
                 border = BorderStroke(1.dp, colors.outlineVariant)

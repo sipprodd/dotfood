@@ -33,6 +33,7 @@ internal fun Catalog(
     onSettings: () -> Unit,
     favorites: FavoritesState,
     onFavoriteChange: (String, Boolean) -> Unit,
+    intro: MotionIntro,
     home: HomeViewModel = viewModel()
 ) {
     val observedState by home.state.collectAsStateWithLifecycle()
@@ -92,8 +93,9 @@ internal fun Catalog(
     ) {
         item(key = "heading", span = { GridItemSpan(maxLineSpan) }) {
             Column {
-                BrandHeader(Modifier.fillMaxWidth(), onSettings)
-                Text(stringResource(R.string.catalog), Modifier.padding(top = Layout.margin).semantics { heading() },
+                BrandHeader(Modifier.fillMaxWidth(), onSettings, intro)
+                Text(stringResource(R.string.catalog), Modifier.padding(top = Layout.margin)
+                    .introReveal(intro, 1350, 1700).semantics { heading() },
                     style = Type.display.copy(lineHeight = 42.sp), color = colors.onBackground)
             }
         }
@@ -106,7 +108,8 @@ internal fun Catalog(
                     showFilters = true
                 },
                 onRemove = { section, label -> filters = filters.toggle(section, label) },
-                onFocus = { inputFocused.value = it }
+                onFocus = { inputFocused.value = it },
+                intro = intro
             )
         }
         if (state.allergenCheckIncomplete) {
@@ -115,12 +118,16 @@ internal fun Catalog(
                     style = Type.caption, color = colors.onSurfaceVariant)
             }
         }
-        items(state.recipes, key = { "meal-${it.id}" }, contentType = { "recipe" }) { recipe ->
-            RecipeCard(
-                recipe, favorites.isSaved(recipe.id), favorites.canChange(recipe.id),
-                { onOpen(recipe.id) }, { onFavoriteChange(recipe.id, it) }
-            ) {
-                RecipePhoto(recipe.photo)
+        itemsIndexed(state.recipes, key = { _, recipe -> "meal-${recipe.id}" },
+            contentType = { _, _ -> "recipe" }) { index, recipe ->
+            Box(Modifier.fillMaxWidth().then(if (index < 6) Modifier.introReveal(intro, 1400, 1850)
+                else Modifier)) {
+                RecipeCard(
+                    recipe, favorites.isSaved(recipe.id), favorites.canChange(recipe.id),
+                    { onOpen(recipe.id) }, { onFavoriteChange(recipe.id, it) }
+                ) {
+                    RecipePhoto(recipe.photo)
+                }
             }
         }
         if (state.loading) {
@@ -130,16 +137,17 @@ internal fun Catalog(
                     LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = label })
                 }
             }
-            items(if (state.recipes.isEmpty()) 6 else 2, contentType = { "skeleton" }) { Skeleton() }
+            items(if (state.recipes.isEmpty()) 6 else 2,
+                key = { "skeleton-$it" }, contentType = { "skeleton" }) { Skeleton() }
         } else if (state.error) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            item(key = "catalog-error", span = { GridItemSpan(maxLineSpan) }) {
                 RetryMessage(
                     stringResource(if (state.recipes.isEmpty()) R.string.load_catalog_error else R.string.load_categories_error),
                     home::retry
                 )
             }
         } else if (state.recipes.isEmpty()) {
-            item(span = { GridItemSpan(maxLineSpan) }) {
+            item(key = "catalog-empty", span = { GridItemSpan(maxLineSpan) }) {
                 Text(
                     stringResource(if (criteria.active || allergens.isNotEmpty()) R.string.no_results else R.string.no_recipes),
                     Modifier.semantics { liveRegion = LiveRegionMode.Polite },

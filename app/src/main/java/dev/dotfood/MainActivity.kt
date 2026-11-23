@@ -1,5 +1,6 @@
 package dev.dotfood
 
+import android.animation.ValueAnimator
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -16,7 +17,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val theme by translation.theme.collectAsStateWithLifecycle()
-            DotfoodTheme(theme) { DotfoodApp() }
+            DotfoodTheme(theme) {
+                DotfoodApp(introEnabled = savedInstanceState == null && ValueAnimator.areAnimatorsEnabled())
+            }
         }
     }
 }

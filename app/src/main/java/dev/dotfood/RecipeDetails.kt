@@ -10,9 +10,11 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
@@ -27,6 +29,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.dotfood.data.CookingInstruction
 import dev.dotfood.data.Recipe
+import dev.dotfood.data.RecipeTranslation
+import dev.dotfood.data.russianRecipeMeasure
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.net.URI
 import java.net.URISyntaxException
@@ -35,6 +40,7 @@ import java.net.URISyntaxException
 internal fun RecipeDetails(
     back: () -> Unit,
     favorites: FavoritesState,
+    translationModel: RecipeTranslationViewModel,
     onFavoriteChange: (Recipe, Boolean) -> Unit,
     model: RecipeDetailsViewModel = viewModel()
 ) {
@@ -77,8 +83,8 @@ internal fun RecipeDetails(
                     RecipeDetailsState.Error -> RetryMessage(
                         stringResource(R.string.recipe_load_error), model::retry
                     )
-                    is RecipeDetailsState.Loaded -> RecipeContent(
-                        current.recipe, checked, model::setIngredientChecked
+                    is RecipeDetailsState.Loaded -> TranslatableRecipeContent(
+                        current.recipe, checked, model::setIngredientChecked, translationModel
                     ) { url ->
                         try {
                             context.startActivity(Intent(Intent.ACTION_VIEW, url))
@@ -96,11 +102,88 @@ internal fun RecipeDetails(
 }
 
 @Composable
-private fun RecipeContent(
+private fun TranslatableRecipeContent(
     recipe: Recipe,
     checked: IntArray,
     onCheck: (Int, Boolean) -> Unit,
+    model: RecipeTranslationViewModel,
     openLink: (Uri) -> Unit
+) {
+    val language = LocalConfiguration.current.locales[0]?.language.orEmpty()
+    val modelState by model.model.collectAsStateWithLifecycle()
+    val preferred by model.enabled.collectAsStateWithLifecycle()
+    var choice by rememberSaveable(recipe.id) { mutableStateOf("") }
+    val selection = when (choice) {
+        "$language:original" -> RecipeLanguageChoice.Original
+        "$language:russian" -> RecipeLanguageChoice.Russian
+        else -> RecipeLanguageChoice.Default
+    }
+    var opened by rememberSaveable(recipe.id) { mutableStateOf(false) }
+    LaunchedEffect(recipe.id) {
+        if (!opened) {
+            model.openedRecipe()
+            opened = true
+        }
+    }
+    var confirm by rememberSaveable(recipe.id) { mutableStateOf(false) }
+    var retry by remember { mutableIntStateOf(0) }
+    var translated by remember(recipe) { mutableStateOf<RecipeTranslation?>(null) }
+    var failed by remember(recipe, language) { mutableStateOf(false) }
+    val wantsRussian = selection.wantsTranslation(language, preferred)
+    val showTranslation = wantsRussian && translated != null
+    val preparing = wantsRussian && modelState == TranslationModelState.Ready && translated == null && !failed
+
+    LaunchedEffect(recipe, wantsRussian, modelState, retry) {
+        if (wantsRussian && modelState == TranslationModelState.Ready && translated == null) {
+            failed = false
+            try {
+                translated = model.translate(recipe)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                failed = true
+            }
+        }
+    }
+
+    RecipeContent(recipe, translated.takeIf { showTranslation }, checked, onCheck, openLink) {
+        RecipeTranslationButton(modelState, preparing, showTranslation) {
+            when {
+                showTranslation -> choice = "$language:original"
+                modelState == TranslationModelState.Ready -> {
+                    choice = "$language:russian"
+                    model.enable()
+                    retry++
+                }
+                else -> confirm = true
+            }
+        }
+        if (showTranslation) TranslationAttribution()
+        if (wantsRussian && failed) {
+            Text(stringResource(R.string.translation_error), style = Type.caption,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    if (confirm) {
+        TranslationDownloadDialog(
+            onConfirm = {
+                confirm = false
+                choice = "$language:russian"
+                model.download()
+            },
+            onDismiss = { confirm = false }
+        )
+    }
+}
+
+@Composable
+private fun RecipeContent(
+    recipe: Recipe,
+    translation: RecipeTranslation?,
+    checked: IntArray,
+    onCheck: (Int, Boolean) -> Unit,
+    openLink: (Uri) -> Unit,
+    translationControls: @Composable () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     recipe.photo?.let { photo ->
@@ -109,11 +192,13 @@ private fun RecipeContent(
                 .background(colors.surfaceContainerHigh)
         ) { RecipePhoto(photo) }
     }
-    Text(recipe.name, Modifier.semantics { heading() }, style = Type.display, color = colors.onBackground)
+    Text(translation?.title ?: recipe.name, Modifier.semantics { heading() }, style = Type.display, color = colors.onBackground)
     val metadata = listOfNotNull(recipe.category?.let { categoryLabel(it) }, recipe.area?.let { cuisineLabel(it) })
     if (metadata.isNotEmpty()) {
         Text(metadata.joinToString(" · "), style = Type.body, color = colors.onSurfaceVariant)
     }
+
+    translationControls()
 
     Spacer(Modifier.height(Layout.grid))
     Text(stringResource(R.string.ingredients), Modifier.semantics { heading() },
@@ -135,12 +220,13 @@ private fun RecipeContent(
                         Checkbox(checked = prepared, onCheckedChange = null)
                         Column(Modifier.weight(1f)) {
                             Text(
-                                ingredient.name, style = Type.body,
+                                translation?.ingredients?.get(index) ?: ingredient.name, style = Type.body,
                                 color = if (prepared) colors.onSurfaceVariant else colors.onSurface,
                                 textDecoration = if (prepared) TextDecoration.LineThrough else null
                             )
                             ingredient.measure?.let {
-                                Text(it, style = Type.caption, color = colors.onSurfaceVariant)
+                                Text(if (translation == null) it else russianRecipeMeasure(it),
+                                    style = Type.caption, color = colors.onSurfaceVariant)
                             }
                         }
                     }
@@ -157,7 +243,8 @@ private fun RecipeContent(
     if (recipe.instructions.isEmpty()) {
         Text(stringResource(R.string.instructions_missing), style = Type.body, color = colors.onSurfaceVariant)
     }
-    recipe.instructions.forEach { instruction ->
+    recipe.instructions.forEachIndexed { index, instruction ->
+        val text = translation?.instructions?.get(index) ?: instruction.text
         when (instruction) {
             is CookingInstruction.Step -> Row(
                 horizontalArrangement = Arrangement.spacedBy(Layout.gap),
@@ -165,13 +252,18 @@ private fun RecipeContent(
             ) {
                 Text(stringResource(R.string.instruction_number, instruction.number),
                     Modifier.widthIn(min = 24.dp).alignByBaseline(), style = Type.card, color = colors.primary)
-                Text(instruction.text, Modifier.weight(1f).alignByBaseline(),
+                Text(text, Modifier.weight(1f).alignByBaseline(),
                     style = Type.body, color = colors.onBackground)
             }
-            is CookingInstruction.Tip -> CookingNote(instruction.text)
-            is CookingInstruction.Serving -> CookingNote(instruction.text, serving = true)
-            is CookingInstruction.Paragraph -> Text(instruction.text, style = Type.body, color = colors.onBackground)
+            is CookingInstruction.Tip -> CookingNote(text)
+            is CookingInstruction.Serving -> CookingNote(text, serving = true)
+            is CookingInstruction.Paragraph -> Text(text, style = Type.body, color = colors.onBackground)
         }
+    }
+
+    if (translation != null) {
+        Text(stringResource(R.string.translation_warranty),
+            style = Type.caption, color = colors.onSurfaceVariant)
     }
 
     webUri(recipe.videoUrl)?.let { uri ->

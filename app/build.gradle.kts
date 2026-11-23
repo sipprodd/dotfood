@@ -33,6 +33,8 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach {
 }
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    implementation("com.google.mlkit:translate:17.0.3")
+    implementation("androidx.datastore:datastore-preferences:1.3.0")
     implementation("androidx.room:room-runtime:2.8.5")
     ksp("androidx.room:room-compiler:2.8.5")
     implementation("com.squareup.retrofit2:retrofit:3.0.0")

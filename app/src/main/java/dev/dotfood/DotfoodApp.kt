@@ -40,12 +40,19 @@ private val tabs = listOf(Route.Crafting, Route.Catalog, Route.Favorites)
 fun DotfoodApp() {
     var catalogReset by rememberSaveable { mutableIntStateOf(0) }
     val favoritesModel: FavoritesViewModel = viewModel()
+    val translation: RecipeTranslationViewModel = viewModel()
     val favorites by favoritesModel.state.collectAsStateWithLifecycle()
     val locales = LocalConfiguration.current.locales
+    val russian = locales[0]?.language == dev.dotfood.data.TRANSLATION_LANGUAGE
+    val offer by translation.offer.collectAsStateWithLifecycle()
+    val modelState by translation.model.collectAsStateWithLifecycle()
     val snackbar = remember(locales) { SnackbarHostState() }
     val context = LocalContext.current
     LaunchedEffect(favoritesModel, context, locales) {
         favoritesModel.errors.collect { snackbar.showSnackbar(context.getString(it)) }
+    }
+    LaunchedEffect(translation, context, locales) {
+        translation.errors.collect { snackbar.showSnackbar(context.getString(it)) }
     }
     val controller = rememberNavController()
     val openRecipe: (String) -> Unit = { id ->
@@ -55,11 +62,16 @@ fun DotfoodApp() {
     val entry by controller.currentBackStackEntryAsState()
     val current = entry?.destination?.route ?: Route.Catalog.name
     val showingRecipe = current.substringBefore('/') == Route.RecipeDetails.name
+    val offerAllowed = russian && current == Route.Catalog.name
+    LaunchedEffect(offerAllowed, modelState) {
+        translation.updateOffer(offerAllowed)
+    }
     val colors = MaterialTheme.colorScheme
     Column(
         Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
         if (current == Route.Favorites.name) BrandHeader()
+        if (offerAllowed && offer) TranslationOffer(translation::download, translation::dismissOffer)
         Box(Modifier.weight(1f)) {
             NavHost(
                 controller, startDestination = Route.Catalog.name, modifier = Modifier.fillMaxSize(),
@@ -80,6 +92,7 @@ fun DotfoodApp() {
                     RecipeDetails(
                         back = { controller.popBackStack() },
                         favorites = favorites,
+                        translationModel = translation,
                         onFavoriteChange = { recipe, saved -> favoritesModel.setSaved(recipe.id, saved, recipe) }
                     )
                 }

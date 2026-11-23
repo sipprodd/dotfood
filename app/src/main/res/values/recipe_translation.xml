@@ -1,0 +1,17 @@
+<resources>
+    <string name="translation_offer_title">Prefer recipes in Russian?</string>
+    <string name="translation_offer_message">Download the language pack once to translate recipes on this device, even offline.</string>
+    <string name="translation_download">Download translation</string>
+    <string name="translation_later">Not now</string>
+    <string name="translation_confirmation">Download the Russian language pack? The download uses your current internet connection. Recipes can be translated offline afterwards.</string>
+    <string name="translation_translate">Translate to Russian with Google</string>
+    <string name="translation_original">Show original</string>
+    <string name="translation_working">Translating…</string>
+    <string name="translation_downloading">Downloading language pack…</string>
+    <string name="translation_offline">Connect to the internet to download the language pack.</string>
+    <string name="translation_download_error">Couldn’t download the language pack. Please try again.</string>
+    <string name="translation_error">Couldn’t translate this recipe. The original is shown.</string>
+    <string name="translation_attribution">Powered by Google Translate</string>
+    <string name="translation_description">Automatic translation may contain errors. Check ingredients and quantities against the original.</string>
+    <string name="translation_warranty">Google provides no express or implied warranties for these translations, including accuracy, reliability, merchantability, fitness for a particular purpose, or non-infringement.</string>
+</resources>

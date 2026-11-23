@@ -25,7 +25,10 @@ object Layout {
 object Motion {
     const val select = 160
     const val screen = 200
+    const val language = 220
 }
+
+internal enum class AppTheme { System, Light, Dark }
 
 private fun type(size: Int, leading: Int, weight: FontWeight) = TextStyle(
     fontFamily = FontFamily.SansSerif, fontSize = size.sp,
@@ -58,9 +61,13 @@ private val light = lightColorScheme(
 )
 
 @Composable
-fun DotfoodTheme(content: @Composable () -> Unit) {
+internal fun DotfoodTheme(theme: AppTheme = AppTheme.System, content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) dark else light,
+        colorScheme = when (theme) {
+            AppTheme.System -> if (isSystemInDarkTheme()) dark else light
+            AppTheme.Light -> light
+            AppTheme.Dark -> dark
+        },
         typography = Typography(
             headlineLarge = Type.brand, displayMedium = Type.display, titleLarge = Type.section,
             titleMedium = Type.card, bodyMedium = Type.body, labelMedium = Type.caption

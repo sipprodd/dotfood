@@ -29,9 +29,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.*
+import kotlinx.coroutines.delay
 
 private enum class Route(val label: Int?) {
-    Catalog(R.string.home), RecipeDetails(null), Favorites(R.string.favorites), Crafting(R.string.crafting)
+    Catalog(R.string.home), RecipeDetails(null), Favorites(R.string.favorites), Crafting(R.string.crafting), Settings(null)
 }
 
 private val tabs = listOf(Route.Crafting, Route.Catalog, Route.Favorites)
@@ -66,13 +67,18 @@ fun DotfoodApp() {
     LaunchedEffect(offerAllowed, modelState) {
         translation.updateOffer(offerAllowed)
     }
+    LaunchedEffect(offerAllowed, offer, modelState) {
+        if (offerAllowed && offer && modelState != TranslationModelState.Downloading) {
+            delay(10_000)
+            translation.dismissOffer()
+        }
+    }
     val colors = MaterialTheme.colorScheme
     CompositionLocalProvider(LocalRecipeTranslationModel provides translation) {
     Column(
         Modifier.fillMaxSize().background(colors.background).windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
         if (current == Route.Favorites.name) BrandHeader()
-        if (offerAllowed && offer) TranslationOffer(translation::download, translation::dismissOffer)
         Box(Modifier.weight(1f)) {
             NavHost(
                 controller, startDestination = Route.Catalog.name, modifier = Modifier.fillMaxSize(),
@@ -80,12 +86,16 @@ fun DotfoodApp() {
                 exitTransition = { fadeOut(tween(Motion.screen)) }
             ) {
                 composable(Route.Catalog.name) {
-                    Catalog(catalogReset, openRecipe, favorites, changeFavorite)
+                    Catalog(catalogReset, openRecipe, { controller.navigate(Route.Settings.name) },
+                        favorites, changeFavorite)
                 }
                 composable(Route.Favorites.name) {
                     FavoritesScreen(favorites, openRecipe, changeFavorite, favoritesModel::retry)
                 }
                 composable(Route.Crafting.name) { CraftingScreen(favorites, openRecipe, changeFavorite) }
+                composable(Route.Settings.name) {
+                    SettingsScreen(back = { controller.popBackStack() }, model = translation)
+                }
                 composable(
                     "${Route.RecipeDetails.name}/{id}",
                     arguments = listOf(navArgument("id") { type = NavType.StringType })
@@ -100,7 +110,8 @@ fun DotfoodApp() {
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }
-        if (!showingRecipe) {
+        if (offerAllowed && offer) TranslationOffer(translation::download, translation::dismissOffer)
+        if (!showingRecipe && current != Route.Settings.name) {
             FloatingTabs(current, Modifier.align(Alignment.CenterHorizontally)) { route ->
                 if (current == route.name && route == Route.Catalog) {
                     catalogReset++
@@ -116,7 +127,10 @@ fun DotfoodApp() {
 }
 
 @Composable
-internal fun BrandHeader(modifier: Modifier = Modifier.padding(horizontal = Layout.margin)) {
+internal fun BrandHeader(
+    modifier: Modifier = Modifier.padding(horizontal = Layout.margin),
+    onSettings: (() -> Unit)? = null
+) {
     val colors = MaterialTheme.colorScheme
     Column(modifier) {
         Row(
@@ -126,6 +140,10 @@ internal fun BrandHeader(modifier: Modifier = Modifier.padding(horizontal = Layo
             Text(stringResource(R.string.app_name), style = Type.brand, color = colors.onBackground)
             Spacer(Modifier.width(Layout.grid))
             Box(Modifier.size(8.dp).background(colors.primary, CircleShape))
+            Spacer(Modifier.weight(1f))
+            if (onSettings != null) IconButton(onClick = onSettings) {
+                Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings_open))
+            }
         }
         HorizontalDivider(color = colors.outlineVariant)
     }
@@ -162,7 +180,7 @@ private fun FloatingTabs(current: String, modifier: Modifier, onSelect: (Route) 
                             Route.Catalog -> Box(Modifier.size(10.dp).background(tint, CircleShape))
                             Route.Favorites -> Icon(painterResource(R.drawable.ic_heart), null, tint = tint)
                             Route.Crafting -> Icon(painterResource(R.drawable.ic_crafting), null, tint = tint)
-                            Route.RecipeDetails -> Unit
+                            Route.RecipeDetails, Route.Settings -> Unit
                         }
                         if (selected) {
                             Spacer(Modifier.width(Layout.inlineGap))

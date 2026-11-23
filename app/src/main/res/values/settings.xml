@@ -1,0 +1,13 @@
+<resources>
+    <string name="settings_title">Settings</string>
+    <string name="settings_back">Back</string>
+    <string name="settings_open">Open settings</string>
+    <string name="settings_recipe_language">Recipe language</string>
+    <string name="settings_recipe_language_hint">Choose the original English recipe or its machine translation into Russian.</string>
+    <string name="settings_theme">Appearance</string>
+    <string name="settings_theme_system">Use device setting</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_help">Help and support</string>
+    <string name="settings_about">About</string>
+</resources>

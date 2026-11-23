@@ -129,7 +129,7 @@ private fun TranslatableRecipeContent(
     var retry by remember { mutableIntStateOf(0) }
     var translated by remember(recipe) { mutableStateOf<RecipeTranslation?>(null) }
     var failed by remember(recipe, language) { mutableStateOf(false) }
-    val wantsRussian = selection.wantsTranslation(language, preferred)
+    val wantsRussian = selection.wantsTranslation(preferred)
     val showTranslation = wantsRussian && translated != null
     val preparing = wantsRussian && modelState == TranslationModelState.Ready && translated == null && !failed
 

@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.dotfood.data.Recipe
 import kotlinx.coroutines.CancellationException
@@ -23,8 +22,7 @@ internal fun visibleRecipeTitle(
     val model = LocalRecipeTranslationModel.current
     val preferred by model.enabled.collectAsStateWithLifecycle()
     val modelState by model.model.collectAsStateWithLifecycle()
-    val russianInterface = LocalConfiguration.current.locales[0]?.language == "ru"
-    val useRussian = russianInterface && preferred && modelState == TranslationModelState.Ready
+    val useRussian = preferred && modelState == TranslationModelState.Ready
     var translated by remember(recipe.name) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(recipe.name, useRussian) {

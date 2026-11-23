@@ -30,6 +30,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 internal fun Catalog(
     resetRequest: Int,
     onOpen: (String) -> Unit,
+    onSettings: () -> Unit,
     favorites: FavoritesState,
     onFavoriteChange: (String, Boolean) -> Unit,
     home: HomeViewModel = viewModel()
@@ -91,7 +92,7 @@ internal fun Catalog(
     ) {
         item(key = "heading", span = { GridItemSpan(maxLineSpan) }) {
             Column {
-                BrandHeader(Modifier.fillMaxWidth())
+                BrandHeader(Modifier.fillMaxWidth(), onSettings)
                 Text(stringResource(R.string.catalog), Modifier.padding(top = Layout.margin).semantics { heading() },
                     style = Type.display.copy(lineHeight = 42.sp), color = colors.onBackground)
             }

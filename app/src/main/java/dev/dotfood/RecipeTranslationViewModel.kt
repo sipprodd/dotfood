@@ -7,12 +7,12 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.dotfood.data.Recipe
 import dev.dotfood.data.RecipeTranslation
-import dev.dotfood.data.TRANSLATION_LANGUAGE
 import dev.dotfood.data.TranslationNetworkUnavailable
 import dev.dotfood.data.hasTranslationInternet
 import dev.dotfood.data.recipeTranslationRepository
@@ -34,14 +34,17 @@ private val offersShownKey = intPreferencesKey("offers_shown")
 private val lastOfferAtKey = longPreferencesKey("last_offer_at")
 private val recipesOpenedKey = intPreferencesKey("recipes_opened")
 private val enabledKey = booleanPreferencesKey("enabled")
+private val themeKey = stringPreferencesKey("theme")
 
 internal enum class TranslationModelState { Checking, Missing, Downloading, Ready, Unavailable }
+internal enum class TranslationDownloadState { Idle, Working, Succeeded, Failed }
 
 internal data class TranslationPreference(
     val offersShown: Int = 0,
     val lastOfferAt: Long = 0,
     val recipesOpened: Int = 0,
-    val enabled: Boolean = false
+    val enabled: Boolean = false,
+    val theme: AppTheme = AppTheme.System
 ) {
     fun shouldOffer(now: Long, russian: Boolean, model: TranslationModelState): Boolean =
         russian && !enabled && model == TranslationModelState.Missing &&
@@ -60,8 +63,8 @@ internal data class TranslationPreference(
 internal enum class RecipeLanguageChoice {
     Default, Original, Russian;
 
-    fun wantsTranslation(language: String, enabled: Boolean): Boolean = when (this) {
-        Default -> language == TRANSLATION_LANGUAGE && enabled
+    fun wantsTranslation(enabled: Boolean): Boolean = when (this) {
+        Default -> enabled
         Original -> false
         Russian -> true
     }
@@ -75,8 +78,12 @@ internal class RecipeTranslationViewModel(application: Application) : AndroidVie
     private var preferenceRead = false
     private val mutableEnabled = MutableStateFlow(false)
     val enabled = mutableEnabled.asStateFlow()
+    private val mutableTheme = MutableStateFlow(AppTheme.System)
+    val theme = mutableTheme.asStateFlow()
     private val mutableModel = MutableStateFlow(TranslationModelState.Checking)
     val model = mutableModel.asStateFlow()
+    private val mutableDownload = MutableStateFlow(TranslationDownloadState.Idle)
+    val downloadState = mutableDownload.asStateFlow()
     private val mutableOffer = MutableStateFlow(false)
     val offer = mutableOffer.asStateFlow()
     private val messages = Channel<Int>(Channel.BUFFERED)
@@ -88,9 +95,11 @@ internal class RecipeTranslationViewModel(application: Application) : AndroidVie
                 val stored = preferences.data.first()
                 preference = TranslationPreference(
                     stored[offersShownKey] ?: 0, stored[lastOfferAtKey] ?: 0,
-                    stored[recipesOpenedKey] ?: 0, stored[enabledKey] ?: false
+                    stored[recipesOpenedKey] ?: 0, stored[enabledKey] ?: false,
+                    AppTheme.entries.firstOrNull { it.name == stored[themeKey] } ?: AppTheme.System
                 )
                 mutableEnabled.value = preference.enabled
+                mutableTheme.value = preference.theme
                 preferenceRead = true
             } catch (_: IOException) {
                 // A failed read must not repeat an offer the user may already have dismissed.
@@ -105,6 +114,7 @@ internal class RecipeTranslationViewModel(application: Application) : AndroidVie
                         stored[lastOfferAtKey] = updated.lastOfferAt
                         stored[recipesOpenedKey] = updated.recipesOpened
                         stored[enabledKey] = updated.enabled
+                        stored[themeKey] = updated.theme.name
                     }
                 } catch (_: IOException) {
                     // Keep the in-memory choice for this session if storage is unavailable.
@@ -140,10 +150,18 @@ internal class RecipeTranslationViewModel(application: Application) : AndroidVie
         save(preference.copy(enabled = true))
     }
 
+    fun setRecipeLanguage(russian: Boolean) {
+        if (russian && mutableModel.value != TranslationModelState.Ready) return
+        if (russian) enable() else save(preference.copy(enabled = false))
+    }
+
+    fun setTheme(theme: AppTheme) = save(preference.copy(theme = theme))
+
     fun download() = download(enableAfterDownload = true)
 
     fun download(enableAfterDownload: Boolean) {
         if (mutableModel.value in setOf(TranslationModelState.Checking, TranslationModelState.Downloading)) return
+        mutableDownload.value = TranslationDownloadState.Working
         mutableModel.value = TranslationModelState.Downloading
         val application = getApplication<Application>()
         viewModelScope.launch {
@@ -155,16 +173,20 @@ internal class RecipeTranslationViewModel(application: Application) : AndroidVie
                 mutableModel.value = checkModel()
                 if (finished && mutableModel.value == TranslationModelState.Ready) {
                     if (enableAfterDownload) enable()
+                    mutableDownload.value = TranslationDownloadState.Succeeded
                 } else {
+                    mutableDownload.value = TranslationDownloadState.Failed
                     messages.trySend(R.string.translation_download_error)
                 }
             } catch (_: TranslationNetworkUnavailable) {
                 mutableModel.value = TranslationModelState.Missing
+                mutableDownload.value = TranslationDownloadState.Failed
                 messages.trySend(R.string.translation_offline)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 mutableModel.value = checkModel()
+                mutableDownload.value = TranslationDownloadState.Failed
                 messages.trySend(R.string.translation_download_error)
             }
         }
@@ -186,6 +208,7 @@ internal class RecipeTranslationViewModel(application: Application) : AndroidVie
         if (preference == updated) return
         preference = updated
         mutableEnabled.value = updated.enabled
+        mutableTheme.value = updated.theme
         pendingPreferences.trySend(updated)
     }
 }

@@ -41,17 +41,18 @@ class RecipeTranslationTest {
 
         val secondRefusal = fiveOpened.offerShown(now + week)
         assertFalse(secondRefusal.shouldOffer(now + 10 * week, true, TranslationModelState.Missing))
-        assertTrue(RecipeLanguageChoice.Russian.wantsTranslation("ru", secondRefusal.enabled))
+        assertTrue(RecipeLanguageChoice.Russian.wantsTranslation(secondRefusal.enabled))
     }
 
     @Test
     fun actionsChooseRecipeContentIndependentlyOfInterfaceLanguage() {
-        assertTrue(RecipeLanguageChoice.Default.wantsTranslation("ru", true))
-        assertFalse(RecipeLanguageChoice.Default.wantsTranslation("ru", false))
-        assertFalse(RecipeLanguageChoice.Default.wantsTranslation("en", true))
-        assertFalse(RecipeLanguageChoice.Default.wantsTranslation("sah", true))
-        assertFalse(RecipeLanguageChoice.Original.wantsTranslation("ru", true))
-        assertTrue(RecipeLanguageChoice.Russian.wantsTranslation("en", false))
+        assertTrue(RecipeLanguageChoice.Default.wantsTranslation(true))
+        assertFalse(RecipeLanguageChoice.Default.wantsTranslation(false))
+        assertFalse(RecipeLanguageChoice.Original.wantsTranslation(true))
+        assertTrue(RecipeLanguageChoice.Russian.wantsTranslation(false))
+        assertFalse(TranslationPreference().enabled)
+        assertEquals(AppTheme.System, TranslationPreference().theme)
+        assertTrue(TranslationPreference(enabled = true).enabled)
     }
 
     @Test

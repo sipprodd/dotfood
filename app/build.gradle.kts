@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -6,6 +8,11 @@ plugins {
 }
 val productionKey = providers.gradleProperty("THEMEALDB_API_KEY")
     .orElse(providers.environmentVariable("THEMEALDB_API_KEY")).orElse("")
+val internalTesting = providers.fileContents(rootProject.layout.projectDirectory.file("local.properties"))
+    .asText.orElse("").map { contents ->
+        Properties().apply { load(contents.reader()) }.getProperty("DOTFOOD_INTERNAL_TESTING") == "true"
+    }
+val releaseKey = internalTesting.zip(productionKey) { enabled, key -> if (enabled) "1" else key }
 
 android {
     namespace = "dev.dotfood"
@@ -20,7 +27,7 @@ android {
     buildTypes {
         debug { buildConfigField("String", "MEALDB_KEY", "\"1\"") }
         release {
-            val key = productionKey.get()
+            val key = releaseKey.get()
             require(key.all { it.isLetterOrDigit() || it in "-_" }) { "Invalid TheMealDB key format" }
             buildConfigField("String", "MEALDB_KEY", "\"$key\"")
         }
@@ -28,8 +35,10 @@ android {
     buildFeatures { compose = true; buildConfig = true }
 }
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
-    val keyConfigured = productionKey.map { it.isNotBlank() && it != "1" }
-    doFirst { check(keyConfigured.get()) { "Set THEMEALDB_API_KEY for release builds" } }
+    val keyConfigured = internalTesting.zip(productionKey) { enabled, key ->
+        enabled || (key.isNotBlank() && key != "1")
+    }
+    doFirst { check(keyConfigured.get()) { "Set a production THEMEALDB_API_KEY for public release builds" } }
 }
 dependencies {
     testImplementation("junit:junit:4.13.2")

@@ -18,4 +18,5 @@ secrets.properties
 .env.*
 *.apk
 *.aab
+*.idsig
 *.hprof

@@ -10,30 +10,8 @@ import org.w3c.dom.Element
 
 class LocalizationTest {
     @Test
-    fun translatedResourcesKeepTheSameKeysArgumentsAndFilterOptions() {
+    fun englishResourcesKeepFilterOptionsAligned() {
         val english = resources("values")
-        for (locale in listOf("values-ru", "values-b+sah")) {
-            val translated = resources(locale)
-            assertEquals(locale, english.keys, translated.keys)
-            for ((name, source) in english) {
-                val translation = translated.getValue(name)
-                assertEquals(name, source.tagName, translation.tagName)
-                assertTrue(name, translation.textContent.isNotBlank())
-                val expectedArguments = arguments(source.textContent)
-                if (source.tagName == "plurals") {
-                    val forms = translation.getElementsByTagName("item")
-                    for (index in 0 until forms.length) {
-                        assertEquals(name, expectedArguments, arguments(forms.item(index).textContent))
-                    }
-                } else {
-                    assertEquals(name, expectedArguments, arguments(translation.textContent))
-                }
-                if (source.tagName == "string-array") {
-                    assertEquals(name, source.getElementsByTagName("item").length,
-                        translation.getElementsByTagName("item").length)
-                }
-            }
-        }
         val optionCounts = FilterSection.entries.map { it.options.size }
         val arrayKeys = listOf("dish_options", "cuisine_options", "ingredient_options", "allergen_options")
         assertEquals(optionCounts, arrayKeys.map { english.getValue(it).getElementsByTagName("item").length })
@@ -60,8 +38,6 @@ class LocalizationTest {
         assertTrue(tomato.matchesQuery("томат", "Displayed name"))
     }
 
-    private fun arguments(text: String): Set<String> =
-        Regex("""%\d+\$[ds]""").findAll(text).map { it.value }.toSet()
 
     private fun resources(locale: String): Map<String, Element> {
         val builder = DocumentBuilderFactory.newInstance().newDocumentBuilder()

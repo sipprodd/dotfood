@@ -12,7 +12,9 @@ import androidx.room.RoomDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -54,14 +56,26 @@ internal class FavoritesRepository(private val dao: FavoritesDao) {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    val recipes: Flow<FavoriteSnapshots> = dao.observe().map { rows ->
-        val recipes = linkedMapOf<String, Recipe>()
-        val unreadable = linkedSetOf<String>()
-        for (row in rows) {
-            val recipe = decode(row)
-            if (recipe == null) unreadable.add(row.id) else recipes[row.id] = recipe
+    private data class DecodedSnapshot(val json: String, val recipe: Recipe?)
+
+    val recipes: Flow<FavoriteSnapshots> = flow {
+        // Cache belongs to this collector, and only contains rows from its latest emission.
+        var previous = emptyMap<String, DecodedSnapshot>()
+        dao.observe().collect { rows ->
+            val current = HashMap<String, DecodedSnapshot>(rows.size)
+            val recipes = linkedMapOf<String, Recipe>()
+            val unreadable = linkedSetOf<String>()
+            for (row in rows) {
+                coroutineContext.ensureActive()
+                val decoded = previous[row.id]?.takeIf { it.json == row.snapshot }
+                    ?: DecodedSnapshot(row.snapshot, decode(row))
+                current[row.id] = decoded
+                val recipe = decoded.recipe
+                if (recipe == null) unreadable.add(row.id) else recipes[row.id] = recipe
+            }
+            previous = current
+            emit(FavoriteSnapshots(recipes, unreadable))
         }
-        FavoriteSnapshots(recipes, unreadable)
     }.flowOn(Dispatchers.IO)
 
     private fun decode(row: FavoriteRecipe): Recipe? = try {

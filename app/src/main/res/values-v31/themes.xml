@@ -1,6 +1,5 @@
 <resources><style name="Theme.Dotfood" parent="android:style/Theme.Material.Light.NoActionBar">
-    <item name="android:windowBackground">#000000</item>
-    <item name="android:windowSplashScreenBackground">#000000</item>
-    <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_dotfood</item>
+    <item name="android:windowBackground">#F7F7F5</item>
+    <item name="android:windowSplashScreenBackground">#F7F7F5</item>
     <item name="android:colorAccent">#277A48</item>
 </style></resources>

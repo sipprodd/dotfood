@@ -1,6 +1,5 @@
 package dev.dotfood
 
-import android.content.res.Configuration
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -22,9 +21,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -32,7 +31,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -42,27 +40,29 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 @Composable
 internal fun CraftingScreen(
-    favorites: FavoritesState,
+    favoritesState: StateFlow<FavoritesState>,
     openRecipe: (String) -> Unit,
     changeFavorite: (String, Boolean) -> Unit,
+    onSettings: (SettingsPanel) -> Unit,
     model: CraftingViewModel = viewModel()
 ) {
     val slots by model.slots.collectAsStateWithLifecycle()
     val onlyComplete by model.onlyComplete.collectAsStateWithLifecycle()
-    val results by model.results.collectAsStateWithLifecycle()
+    val favorites by favoritesState.collectAsStateWithLifecycle()
+    val resultFlow = remember(model, favoritesState) { model.results(favoritesState) }
+    val results by resultFlow.collectAsStateWithLifecycle()
     val selected = remember(slots) { craftingSelection(slots) }
     val current = results.takeIf { it.selection == selected }
-    val savedMatches = remember(favorites.recipes, selected) {
-        CraftingMatcher.match(favorites.recipes?.values.orEmpty().toList(), selected)
-    }
-    val matches = remember(current, savedMatches, selected, onlyComplete) {
-        val recipes = (savedMatches + current?.matches.orEmpty()).map { it.recipe }
-        CraftingMatcher.visible(CraftingMatcher.match(recipes, selected), selected.size, onlyComplete)
+    val matches = (if (onlyComplete) current?.completeMatches else current?.matches).orEmpty()
+    val status = when {
+        selected.isEmpty() -> CraftingStatus.EmptySelection
+        current == null -> CraftingStatus.Loading
+        else -> current.status
     }
     var showRecipes by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -73,24 +73,19 @@ internal fun CraftingScreen(
     val scope = rememberCoroutineScope()
     val fullMessage = stringResource(R.string.craft_full)
     val focus = LocalFocusManager.current
+    val searchFocused = remember { mutableStateOf(false) }
     val productGrid = rememberLazyGridState()
     val recipeList = rememberLazyListState()
-    val context = LocalContext.current
-    val configuration = LocalConfiguration.current
-    val names = remember(context, configuration) {
-        CraftingProductCatalog.products.associate { it.id to context.getString(it.label) }
-    }
-    val searchNames = remember(context, configuration) {
-        val russian = context.createConfigurationContext(Configuration(configuration).apply { setLocale(Locale.forLanguageTag("ru")) })
-        val english = context.createConfigurationContext(Configuration(configuration).apply { setLocale(Locale.ENGLISH) })
-        CraftingProductCatalog.products.associate { it.id to (russian.getString(it.label) to english.getString(it.label)) }
+    val resources = LocalResources.current
+    val names = remember(resources) {
+        CraftingProductCatalog.products.associate { it.id to resources.getString(it.label) }
     }
     fun requirementName(ingredient: String) =
         CraftingProductCatalog.reliableProduct(ingredient)?.let { names.getValue(it.id) } ?: ingredient
-    val filtered = remember(query, category, names, searchNames) {
+    val displayRequirement: (String) -> String = remember(names) { ::requirementName }
+    val filtered = remember(query, category, names) {
         CraftingProductCatalog.products.filter { product ->
-            val (russian, english) = searchNames.getValue(product.id)
-            (category == null || product.category == category) && product.matchesQuery(query, names.getValue(product.id), russian, english)
+            (category == null || product.category == category) && product.matchesQuery(query, names.getValue(product.id))
         }
     }
     LaunchedEffect(pulse) {
@@ -100,13 +95,12 @@ internal fun CraftingScreen(
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val compact = maxHeight < 440.dp || (LocalDensity.current.fontScale > 1.35f && maxHeight < 530.dp)
-        LaunchedEffect(query, category) {
-            if ((query.isNotEmpty() || category != null) && !showRecipes) {
-                productGrid.scrollToItem(if (compact) 1 else 0)
-            }
+        val minProductWidth = 92.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val gridWidth = maxWidth - Layout.margin * 2
+        val columns = if (gridWidth >= minProductWidth * 3 + Layout.inlineGap * 2) 3 else 2
+        val header: @Composable () -> Unit = {
+            DotfoodHeader(R.string.crafting_title, Modifier.fillMaxWidth(), followingItemSpacing = Layout.inlineGap, onSettings = onSettings)
         }
-        val columns = if (maxWidth >= 320.dp) 3 else 2
         val workspace: @Composable () -> Unit = {
             CraftingWorkspace(
                 slots, highlight, names, onlyComplete, model::setOnlyComplete,
@@ -118,107 +112,96 @@ internal fun CraftingScreen(
             )
         }
         val tabs: @Composable () -> Unit = {
-            CraftingTabs(showRecipes, matches.size) {
+            CraftingTabs(showRecipes, matches.size, status) {
                 if (it) focus.clearFocus(force = true)
                 showRecipes = it
             }
         }
         Column {
-            if (!compact) {
-                Column(Modifier.padding(horizontal = Layout.margin)) {
-                    workspace()
-                    tabs()
-                }
-            }
             if (showRecipes) {
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().weight(1f), state = recipeList,
                     verticalArrangement = Arrangement.spacedBy(Layout.inlineGap),
-                    contentPadding = PaddingValues(horizontal = Layout.margin, vertical = Layout.inlineGap)
+                    contentPadding = PaddingValues(start = Layout.margin, end = Layout.margin, bottom = Layout.inlineGap)
                 ) {
-                    if (compact) {
-                        item(key = "workspace") { workspace() }
-                        stickyHeader(key = "tabs") { tabs() }
-                    }
+                    item(key = "heading") { header() }
+                    item(key = "workspace") { workspace() }
+                    stickyHeader(key = "tabs") { tabs() }
                     if (selected.isEmpty()) {
-                        item { CraftingMessage(R.string.craft_add_products) }
+                        item(key = "add-products") { EmptyMessage(R.string.craft_add_products) }
                     } else {
-                        if (current == null || current.loading) {
-                            item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                        if (current?.networkError == true) {
+                            item(key = "network-error") { RetryMessage(stringResource(R.string.craft_network_error), model::retryResults, networkError = true) }
                         }
-                        if (current?.error == true) {
-                            item { RetryMessage(stringResource(R.string.craft_network_error), model::retryResults) }
-                        }
-                        if (current != null && !current.loading && matches.isEmpty()) {
-                            item { CraftingMessage(R.string.craft_no_matches) }
-                        }
-                        if (!onlyComplete) {
-                            item { CraftingMessage(
-                                if (selected.size == 1) R.string.craft_single_rule else R.string.craft_partial_rule
-                            ) }
+                        if (status == CraftingStatus.Success && matches.isEmpty()) {
+                            item(key = "no-matches") { EmptyMessage(R.string.craft_no_matches) }
                         }
                         if (current?.limited == true) {
                             item { CraftingMessage(R.string.craft_limited) }
                         }
                     }
-                    items(matches, key = { it.recipe.id }) { match ->
+                    items(matches, key = { it.recipe.id }, contentType = { "craft-recipe" }) { match ->
                         val id = match.recipe.id
                         CraftingResultCard(
-                            match, ::requirementName, favorites.isSaved(id), favorites.canChange(id),
+                            match, displayRequirement, favorites.isSaved(id), favorites.canChange(id),
                             { openRecipe(id) }, { changeFavorite(id, it) }
                         )
                     }
                 }
             } else {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(columns), state = productGrid,
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    contentPadding = PaddingValues(horizontal = Layout.margin, vertical = Layout.inlineGap),
-                    verticalArrangement = Arrangement.spacedBy(Layout.inlineGap),
-                    horizontalArrangement = Arrangement.spacedBy(Layout.inlineGap)
-                ) {
-                    if (compact) item(key = "workspace", span = { GridItemSpan(maxLineSpan) }) { workspace() }
-                    stickyHeader(key = "search") {
-                        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
-                            if (compact) tabs()
-                            OutlinedTextField(
-                                value = query, onValueChange = { query = it }, singleLine = true,
-                                modifier = Modifier.fillMaxWidth().padding(bottom = Layout.grid),
-                                shape = Layout.field,
-                                label = { Text(stringResource(R.string.craft_search), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
-                                trailingIcon = {
-                                    if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
-                                        Icon(painterResource(R.drawable.ic_clear), stringResource(R.string.clear_search))
+                KeepSearchScrollPosition(searchFocused) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(columns), state = productGrid,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        contentPadding = PaddingValues(start = Layout.margin, end = Layout.margin, bottom = Layout.inlineGap),
+                        verticalArrangement = Arrangement.spacedBy(Layout.inlineGap),
+                        horizontalArrangement = Arrangement.spacedBy(Layout.inlineGap)
+                    ) {
+                        item(key = "heading", span = { GridItemSpan(maxLineSpan) }) { header() }
+                        item(key = "workspace", span = { GridItemSpan(maxLineSpan) }) { workspace() }
+                        stickyHeader(key = "search") {
+                            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+                                tabs()
+                                OutlinedTextField(
+                                    value = query, onValueChange = { query = it }, singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().padding(bottom = Layout.grid)
+                                        .onFocusChanged { searchFocused.value = it.isFocused },
+                                    shape = Layout.field,
+                                    label = { Text(stringResource(R.string.craft_search), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
+                                    trailingIcon = {
+                                        if (query.isNotEmpty()) IconButton(onClick = { query = "" }) {
+                                            Icon(painterResource(R.drawable.ic_clear), stringResource(R.string.clear_search))
+                                        }
+                                    },
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(onDone = { focus.clearFocus() })
+                                )
+                            }
+                        }
+                        item(key = "product-categories", span = { GridItemSpan(maxLineSpan) }) {
+                            ProductCategories(category) { category = it }
+                        }
+                        if (selected.isEmpty()) {
+                            item(span = { GridItemSpan(maxLineSpan) }) { CraftingMessage(R.string.craft_add_products) }
+                        }
+                        if (filtered.isEmpty()) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                EmptyMessage(R.string.craft_no_products)
+                            }
+                        }
+                        items(filtered, key = { it.id }) { product ->
+                            IngredientCard(product.emoji, names.getValue(product.id)) {
+                                focus.clearFocus(force = true)
+                                val index = model.add(product.id)
+                                if (index == null) {
+                                    if (snackbar.currentSnackbarData == null) scope.launch {
+                                        snackbar.showSnackbar(fullMessage)
                                     }
-                                },
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                keyboardActions = KeyboardActions(onDone = { focus.clearFocus() })
-                            )
-                        }
-                    }
-                    item(key = "product-categories", span = { GridItemSpan(maxLineSpan) }) {
-                        ProductCategories(category) { category = it }
-                    }
-                    if (selected.isEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) { CraftingMessage(R.string.craft_add_products) }
-                    }
-                    if (filtered.isEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            CraftingMessage(R.string.craft_no_products)
-                        }
-                    }
-                    items(filtered, key = { it.id }) { product ->
-                        IngredientCard(product.emoji, names.getValue(product.id)) {
-                            focus.clearFocus(force = true)
-                            val index = model.add(product.id)
-                            if (index == null) {
-                                if (snackbar.currentSnackbarData == null) scope.launch {
-                                    snackbar.showSnackbar(fullMessage)
+                                } else {
+                                    highlight = index
+                                    pulse++
                                 }
-                            } else {
-                                highlight = index
-                                pulse++
                             }
                         }
                     }
@@ -241,18 +224,15 @@ private fun CraftingWorkspace(
 ) {
     val colors = MaterialTheme.colorScheme
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = Layout.inlineGap),
+        Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(Layout.grid)
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.crafting), Modifier.weight(1f).semantics { heading() },
-                style = Type.section, color = colors.onBackground)
-            TextButton(onClick = reset, enabled = slots.any(String::isNotEmpty)) {
-                Text(stringResource(R.string.reset), style = Type.caption)
-            }
-        }
-        Column(Modifier.widthIn(max = 198.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Layout.grid)) {
+        val slotSize = maxOf(Layout.touch, with(LocalDensity.current) { Type.section.lineHeight.toDp() } + Layout.grid * 2)
+        Column(
+            Modifier.widthIn(max = slotSize * 3 + Layout.grid * 2).fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(Layout.grid)
+        ) {
             for (row in 0..2) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Layout.grid)) {
                     for (column in 0..2) {
@@ -282,21 +262,51 @@ private fun CraftingWorkspace(
                 }
             }
         }
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = Layout.touch)
-                .toggleable(complete, role = Role.Switch, onValueChange = onComplete),
-            horizontalArrangement = Arrangement.spacedBy(Layout.inlineGap),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(stringResource(R.string.craft_only_complete), Modifier.weight(1f),
-                style = Type.body, color = colors.onBackground)
-            Switch(checked = complete, onCheckedChange = null)
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val fontScale = LocalDensity.current.fontScale.coerceAtLeast(1f)
+            val toggle: @Composable (Modifier) -> Unit = { modifier ->
+                Row(
+                    modifier.heightIn(min = Layout.touch)
+                        .toggleable(complete, role = Role.Switch, onValueChange = onComplete),
+                    horizontalArrangement = Arrangement.spacedBy(Layout.inlineGap),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(stringResource(R.string.craft_only_complete), Modifier.weight(1f),
+                        style = Type.body, color = colors.onBackground)
+                    Switch(checked = complete, onCheckedChange = null)
+                }
+            }
+            val resetButton: @Composable () -> Unit = {
+                TextButton(onClick = reset, enabled = slots.any(String::isNotEmpty)) {
+                    Text(stringResource(R.string.reset), style = Type.caption)
+                }
+            }
+            if (maxWidth >= 260.dp * fontScale) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Layout.inlineGap),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    toggle(Modifier.weight(1f))
+                    resetButton()
+                }
+            } else {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                    toggle(Modifier.fillMaxWidth())
+                    resetButton()
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun CraftingTabs(showRecipes: Boolean, count: Int, select: (Boolean) -> Unit) {
+private fun CraftingTabs(showRecipes: Boolean, count: Int, status: CraftingStatus, select: (Boolean) -> Unit) {
+    val resultsLabel = when (status) {
+        CraftingStatus.EmptySelection -> stringResource(R.string.craft_results_title)
+        CraftingStatus.Loading -> ""
+        CraftingStatus.Error -> stringResource(R.string.craft_results_error)
+        CraftingStatus.Partial -> if (count == 0) stringResource(R.string.craft_results_partial)
+            else pluralStringResource(R.plurals.craft_results, count, count)
+        CraftingStatus.Success -> pluralStringResource(R.plurals.craft_results, count, count)
+    }
     val colors = MaterialTheme.colorScheme
     Row(
         Modifier.fillMaxWidth().background(colors.background).selectableGroup(),
@@ -311,11 +321,22 @@ private fun CraftingTabs(showRecipes: Boolean, count: Int, select: (Boolean) -> 
                     .padding(Layout.inlineGap),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    if (recipes) pluralStringResource(R.plurals.craft_results, count, count) else stringResource(R.string.craft_products),
-                    style = Type.card, color = if (active) colors.primary else colors.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
+                if (recipes && status == CraftingStatus.Loading) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(Layout.grid),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        Text(stringResource(R.string.craft_results_loading), style = Type.card,
+                            color = if (active) colors.primary else colors.onSurfaceVariant)
+                    }
+                } else {
+                    Text(
+                        if (recipes) resultsLabel else stringResource(R.string.craft_products),
+                        style = Type.card, color = if (active) colors.primary else colors.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         }
     }
@@ -380,8 +401,13 @@ private fun CraftingResultCard(
                 Box(Modifier.size(56.dp).clip(Layout.field).background(colors.surfaceContainerHigh)) {
                     RecipePhoto(match.recipe.photo)
                 }
-                Text(visibleRecipeTitle(match.recipe), Modifier.weight(1f), style = Type.card, color = colors.onSurface,
-                    maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Column(Modifier.weight(1f)) {
+                    Text(match.recipe.name, style = Type.card, color = colors.onSurface,
+                        maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    if (!match.recipe.category.isNullOrBlank() || !match.recipe.area.isNullOrBlank()) {
+                        RecipeCardMetadata(match.recipe.category, match.recipe.area)
+                    }
+                }
                 FavoriteButton(saved, enabled, save)
             }
             Text(stringResource(R.string.craft_progress, match.matched, match.total),
@@ -389,10 +415,12 @@ private fun CraftingResultCard(
             if (match.missing.isEmpty()) {
                 Text(stringResource(R.string.craft_ready), style = Type.body, color = colors.primary)
             } else {
-                Text(stringResource(R.string.craft_missing, match.missing.size, match.missing.joinToString(", ", transform = name)),
+                val missingText = remember(match.missing, name) { match.missing.joinToString(", ", transform = name) }
+                Text(stringResource(R.string.craft_missing, match.missing.size, missingText),
                     style = Type.body, color = colors.onSurface)
                 if (match.conditional.isNotEmpty()) {
-                    Text(stringResource(R.string.craft_check_variety, match.conditional.joinToString(", ")),
+                    val conditionalText = remember(match.conditional) { match.conditional.joinToString(", ") }
+                    Text(stringResource(R.string.craft_check_variety, conditionalText),
                         style = Type.caption, color = colors.onSurfaceVariant)
                 }
             }

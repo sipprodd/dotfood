@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
@@ -43,8 +44,7 @@ internal fun CatalogControls(
     filters: FilterSelection,
     onOpenFilters: () -> Unit,
     onRemove: (FilterSection, String) -> Unit,
-    onFocus: (Boolean) -> Unit,
-    intro: MotionIntro
+    onFocus: (Boolean) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val searchLabel = stringResource(R.string.search_hint)
@@ -58,14 +58,14 @@ internal fun CatalogControls(
     }
     var focused by remember { mutableStateOf(false) }
     val dividerAlpha by animateFloatAsState(if (pinned) 1f else 0f, tween(Motion.select))
+    val controlHeight = maxOf(Layout.touch, with(LocalDensity.current) { Type.body.lineHeight.toDp() } + Layout.inlineGap * 2)
     Column(Modifier.fillMaxWidth().background(colors.background)) {
-        Spacer(Modifier.height(8.dp))
         Row(
             horizontalArrangement = Arrangement.spacedBy(Layout.inlineGap),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                Modifier.weight(1f).introReveal(intro, 1200, 1550, 12f)
+                Modifier.weight(1f).height(controlHeight)
                     .background(colors.surfaceContainerHigh, Layout.field)
                     .border(1.dp, if (focused) colors.onSurfaceVariant else colors.outlineVariant, Layout.field),
                 verticalAlignment = Alignment.CenterVertically
@@ -93,9 +93,7 @@ internal fun CatalogControls(
                     onKeyboardAction = { finishEditing() },
                     decorator = { field ->
                         Box(
-                            Modifier.fillMaxWidth().heightIn(min = Layout.touch)
-                                .padding(end = if (query.text.isEmpty()) Layout.inlineGap else 0.dp,
-                                    top = Layout.inlineGap, bottom = Layout.inlineGap),
+                            Modifier.fillMaxWidth().padding(end = if (query.text.isEmpty()) Layout.inlineGap else 0.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
                             val showTail = !focused && query.text.isNotEmpty()
@@ -121,7 +119,7 @@ internal fun CatalogControls(
             }
             Surface(
                 onClick = onOpenFilters,
-                modifier = Modifier.size(Layout.touch).introReveal(intro, 1250, 1600, 12f),
+                modifier = Modifier.width(Layout.touch).height(controlHeight),
                 shape = Layout.field,
                 color = colors.surfaceContainerHigh,
                 border = BorderStroke(1.dp, colors.outlineVariant)

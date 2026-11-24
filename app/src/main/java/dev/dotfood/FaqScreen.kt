@@ -24,25 +24,23 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 private val questions = listOf(
-    R.string.faq_translation_question to R.string.faq_translation_answer,
     R.string.faq_offline_question to R.string.faq_offline_answer,
     R.string.faq_crafting_question to R.string.faq_crafting_answer,
     R.string.faq_favorites_question to R.string.faq_favorites_answer,
-    R.string.faq_accuracy_question to R.string.faq_accuracy_answer,
     R.string.faq_allergens_question to R.string.faq_allergens_answer,
     R.string.faq_missing_question to R.string.faq_missing_answer
 )
 
 @Composable
-internal fun FaqScreen(back: () -> Unit) {
+internal fun FaqScreen() {
     var expandedMask by rememberSaveable { mutableIntStateOf(0) }
     val colors = MaterialTheme.colorScheme
     LazyColumn(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = Layout.margin, vertical = Layout.gap),
         verticalArrangement = Arrangement.spacedBy(Layout.gap)
     ) {
-        item { InfoScreenHeader(stringResource(R.string.faq_title), back) }
+        item { InfoScreenHeader(stringResource(R.string.faq_title), style = Type.display) }
         itemsIndexed(questions) { index, (question, answer) ->
             val expanded = expandedMask and (1 shl index) != 0
             val state = stringResource(if (expanded) R.string.faq_expanded else R.string.faq_collapsed)

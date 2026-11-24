@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.saveable.mapSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -84,9 +85,21 @@ internal fun CatalogFilterSheet(
 ) {
     var draft by rememberSaveable(stateSaver = FilterSelectionSaver) { mutableStateOf(applied) }
     val colors = MaterialTheme.colorScheme
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var applying by remember { mutableStateOf<FilterSelection?>(null) }
+    var closed by remember { mutableStateOf(false) }
+
+    fun finishClose() {
+        if (closed) return
+        closed = true
+        val selection = applying
+        if (selection == null) onDismiss() else onApply(selection)
+    }
+
     ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        onDismissRequest = ::finishClose,
+        sheetState = sheet,
         containerColor = colors.surface,
         contentColor = colors.onSurface
     ) {
@@ -111,7 +124,21 @@ internal fun CatalogFilterSheet(
                 OutlinedButton(onClick = { draft = emptyMap() }, modifier = Modifier.weight(1f)) {
                     Text(stringResource(R.string.reset), color = colors.onSurface)
                 }
-                Button(onClick = { onApply(draft) }, modifier = Modifier.weight(1f)) {
+                Button(
+                    enabled = applying == null,
+                    onClick = {
+                        applying = draft
+                        scope.launch {
+                            try {
+                                sheet.hide()
+                                finishClose()
+                            } finally {
+                                if (!closed && sheet.isVisible) applying = null
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
                     Text(stringResource(R.string.apply_filters))
                 }
             }

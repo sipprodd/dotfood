@@ -2,21 +2,30 @@ package dev.dotfood
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dev.dotfood.data.AllergenResults
 import dev.dotfood.data.MealRepository
 import dev.dotfood.data.Recipe
 import dev.dotfood.data.RecipeFilters
 import dev.dotfood.data.ExcludedAllergen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 internal data class SearchCriteria(val query: String = "", val filters: RecipeFilters = RecipeFilters()) {
     val active: Boolean get() = query.isNotEmpty() || filters != RecipeFilters()
@@ -29,22 +38,47 @@ internal data class CatalogState(
     val hasMore: Boolean = false,
     val criteria: SearchCriteria = SearchCriteria(),
     val allergens: Set<ExcludedAllergen> = emptySet(),
-    val allergenCheckIncomplete: Boolean = false
+    val allergenCheckIncomplete: Boolean = false,
+    val page: Int = 0
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class HomeViewModel : ViewModel() {
     private val repository = MealRepository()
+    private val cardLookups = Semaphore(3)
+
+    suspend fun cardDetails(id: String): Recipe? = cardLookups.withPermit {
+        try {
+            repository.recipe(id)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        }
+    }
     private val mutableState = MutableStateFlow(CatalogState())
-    private val searchRequest = MutableStateFlow(SearchCriteria() to 0)
-    private val excludedAllergens = MutableStateFlow(emptySet<ExcludedAllergen>())
-    private val searchResult = searchRequest.transformLatest { request ->
-        val criteria = request.first
+    private data class Request(
+        val criteria: SearchCriteria = SearchCriteria(),
+        val allergens: Set<ExcludedAllergen> = emptySet(),
+        val searchAttempt: Int = 0
+    ) {
+        val searchKey get() = criteria to searchAttempt
+    }
+
+    private data class CheckedCatalog(
+        val request: Request,
+        val candidates: List<Recipe>,
+        val result: AllergenResults
+    )
+
+    private val requests = MutableStateFlow(Request())
+    private val searchResult = requests.map { it.searchKey }.distinctUntilChanged().transformLatest { key ->
+        val criteria = key.first
         if (!criteria.active) {
-            emit(request to CatalogState(loading = false))
+            emit(key to CatalogState(loading = false))
             return@transformLatest
         }
-        emit(request to CatalogState(criteria = criteria))
+        emit(key to CatalogState(criteria = criteria))
         if (criteria.query.isNotEmpty()) delay(350)
         val result = try {
             CatalogState(
@@ -56,27 +90,59 @@ internal class HomeViewModel : ViewModel() {
         } catch (_: Exception) {
             CatalogState(loading = false, error = true, criteria = criteria)
         }
-        emit(request to result)
+        emit(key to result)
     }
-    val state = combine(mutableState, searchRequest, searchResult, excludedAllergens) { catalog, request, result, allergens ->
-        val criteria = request.first
-        val current = when {
+
+    private var checkedCatalog: CheckedCatalog? = null
+    val state = combine(mutableState, requests, searchResult) { catalog, request, search ->
+        val criteria = request.criteria
+        val raw = when {
             !criteria.active -> catalog
-            result.first == request -> result.second
+            search.first == request.searchKey -> search.second
             else -> CatalogState(criteria = criteria)
         }
-        current.copy(allergens = allergens)
-    }.distinctUntilChanged().transformLatest { current ->
-        if (current.allergens.isEmpty()) {
-            emit(current)
-        } else if (current.loading) {
-            emit(current.copy(recipes = emptyList()))
-        } else if (current.recipes.isEmpty()) {
-            emit(current)
+        request to raw.copy(allergens = request.allergens)
+    }.distinctUntilChanged().transformLatest { (request, raw) ->
+        if (requests.value != request) return@transformLatest
+        if (checkedCatalog?.request != request) checkedCatalog = null
+        val previous = checkedCatalog
+        if (request.allergens.isEmpty() || raw.recipes.isEmpty()) {
+            emit(raw)
+        } else if (previous != null && previous.candidates === raw.recipes) {
+            emit(raw.copy(recipes = previous.result.recipes, allergenCheckIncomplete = previous.result.incomplete))
         } else {
-            emit(current.copy(recipes = emptyList(), loading = true))
-            val result = repository.checkAllergens(current.recipes, current.allergens)
-            emit(current.copy(recipes = result.recipes, allergenCheckIncomplete = result.incomplete))
+            val (kept, candidates) = if (previous == null) {
+                emptyList<Recipe>() to raw.recipes
+            } else withContext(Dispatchers.Default) {
+                val oldById = previous.candidates.associateBy(Recipe::id)
+                val retainedIds = HashSet<String>()
+                val pending = raw.recipes.filter { recipe ->
+                    ensureActive()
+                    val checked = oldById[recipe.id] == recipe && recipe.id !in previous.result.unknownIds
+                    if (checked) retainedIds.add(recipe.id)
+                    !checked
+                }
+                previous.result.recipes.filter { it.id in retainedIds } to pending
+            }
+            if (requests.value != request) return@transformLatest
+            if (candidates.isNotEmpty()) {
+                emit(raw.copy(recipes = kept, loading = true,
+                    allergenCheckIncomplete = previous?.result?.incomplete == true))
+            }
+            val newResult = if (candidates.isEmpty()) AllergenResults(emptyList(), false)
+                else repository.checkAllergens(candidates, request.allergens)
+            val result = withContext(Dispatchers.Default) {
+                val accepted = (kept + newResult.recipes).mapTo(HashSet(), Recipe::id)
+                val unknown = newResult.unknownIds
+                AllergenResults(raw.recipes.filter {
+                    ensureActive()
+                    it.id in accepted
+                }, unknown.isNotEmpty(), unknown)
+            }
+            if (requests.value == request) {
+                checkedCatalog = CheckedCatalog(request, raw.recipes, result)
+                emit(raw.copy(recipes = result.recipes, allergenCheckIncomplete = result.incomplete))
+            }
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, CatalogState())
     private var categories = emptyList<String>()
@@ -88,19 +154,19 @@ internal class HomeViewModel : ViewModel() {
     init { load() }
 
     fun updateSearch(criteria: SearchCriteria, allergens: Set<ExcludedAllergen>) {
-        val (previous, version) = searchRequest.value
-        if (previous != criteria) searchRequest.value = criteria to (version + 1)
-        excludedAllergens.value = allergens
+        val previous = requests.value
+        requests.value = previous.copy(criteria = criteria, allergens = allergens,
+            searchAttempt = if (previous.criteria == criteria) previous.searchAttempt else previous.searchAttempt + 1)
     }
 
     fun loadMore() {
-        if (!searchRequest.value.first.active && mutableState.value.hasMore && failed.isEmpty()) load()
+        if (!requests.value.criteria.active && mutableState.value.hasMore && !state.value.loading && failed.isEmpty()) load()
     }
 
     fun retry() {
         if (!state.value.error) return
-        val (criteria, attempt) = searchRequest.value
-        if (criteria.active) searchRequest.value = criteria to (attempt + 1)
+        val request = requests.value
+        if (request.criteria.active) requests.value = request.copy(searchAttempt = request.searchAttempt + 1)
         else load()
     }
 
@@ -111,6 +177,9 @@ internal class HomeViewModel : ViewModel() {
             mutableState.value = mutableState.value.copy(loading = true, error = false)
             try {
                 if (categories.isEmpty()) categories = repository.categories()
+                val previous = mutableState.value
+                var recipes = previous.recipes
+                var page = previous.page
                 do {
                     val indices = if (failed.isNotEmpty()) {
                         failed.toList().also { failed.clear() }
@@ -118,23 +187,37 @@ internal class HomeViewModel : ViewModel() {
                         val end = minOf(nextIndex + 3, categories.size)
                         (nextIndex until end).toList().also { nextIndex = end }
                     }
-                    coroutineScope {
-                        for (index in indices) launch {
-                            try {
-                                loaded[index] = repository.meals(categories[index])
-                                // Sorted category indices keep the final order independent of latency.
-                                val recipes = loaded.values.flatten().distinctBy { it.id }
-                                mutableState.value = mutableState.value.copy(recipes = recipes)
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Exception) {
-                                failed.add(index)
+                    val outcomes = coroutineScope {
+                        indices.map { index ->
+                            async {
+                                val recipes = try {
+                                    repository.meals(categories[index])
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    null
+                                }
+                                index to recipes
                             }
-                        }
+                        }.awaitAll()
                     }
-                } while (mutableState.value.recipes.isEmpty() && failed.isEmpty() && nextIndex < categories.size)
-                mutableState.value = mutableState.value.copy(
-                    loading = false, error = failed.isNotEmpty(), hasMore = nextIndex < categories.size
+                    for ((index, recipes) in outcomes) {
+                        if (recipes == null) failed.add(index) else loaded[index] = recipes
+                    }
+                    val pages = loaded.values.toList()
+                    recipes = withContext(Dispatchers.Default) {
+                        val seen = HashSet<String>()
+                        buildList {
+                            for (page in pages) for (recipe in page) {
+                                ensureActive()
+                                if (seen.add(recipe.id)) add(recipe)
+                            }
+                        }.let { if (previous.recipes == it) previous.recipes else it }
+                    }
+                    page++
+                } while (recipes.isEmpty() && failed.isEmpty() && nextIndex < categories.size)
+                mutableState.value = previous.copy(
+                    recipes = recipes, page = page, loading = false, error = failed.isNotEmpty(), hasMore = nextIndex < categories.size
                 )
             } catch (e: CancellationException) {
                 throw e

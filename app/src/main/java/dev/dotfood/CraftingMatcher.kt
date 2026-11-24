@@ -13,10 +13,17 @@ internal data class CraftingMatch(
 }
 
 internal object CraftingMatcher {
-    fun match(recipes: List<Recipe>, products: Collection<String>): List<CraftingMatch> {
+    fun match(
+        recipes: List<Recipe>,
+        products: Collection<String>,
+        checkCancelled: () -> Unit = {}
+    ): List<CraftingMatch> {
         val available = products.filter { it in CraftingProductCatalog.byId }.toSet()
         if (available.isEmpty()) return emptyList()
-        return recipes.distinctBy(Recipe::id).mapNotNull { recipe ->
+        val seen = HashSet<String>()
+        return recipes.mapNotNull { recipe ->
+            checkCancelled()
+            if (!seen.add(recipe.id)) return@mapNotNull null
             val required = recipe.ingredients.map { it.name }.filter { normalizeProduct(it).isNotEmpty() }
                 .distinctBy(CraftingProductCatalog::requirementKey)
             val fits = required.associateWith { CraftingProductCatalog.fit(it, available) }
@@ -24,13 +31,27 @@ internal object CraftingMatcher {
             val conditional = fits.filterValues { it == IngredientFit.Conditional }.keys.toList()
             val matched = required.size - missing.size
             if (matched == 0 && conditional.isEmpty()) null else CraftingMatch(recipe, matched, missing, conditional)
-        }.sortedWith(
-            compareBy<CraftingMatch> { it.missing.size }
-                .thenByDescending { it.matched.toDouble() / it.total }
-                .thenBy { it.recipe.name.lowercase(Locale.ROOT) }
-                .thenBy { it.recipe.id }
-        )
+        }.sortedWith { first, second ->
+            checkCancelled()
+            order.compare(first, second)
+        }
     }
+
+    fun merge(saved: List<CraftingMatch>, remote: List<CraftingMatch>, checkCancelled: () -> Unit): List<CraftingMatch> {
+        val seen = HashSet<String>()
+        return (saved + remote).filter {
+            checkCancelled()
+            seen.add(it.recipe.id)
+        }.sortedWith { first, second ->
+            checkCancelled()
+            order.compare(first, second)
+        }
+    }
+
+    private val order = compareBy<CraftingMatch> { it.missing.size }
+        .thenByDescending { it.matched.toDouble() / it.total }
+        .thenBy { it.recipe.name.lowercase(Locale.ROOT) }
+        .thenBy { it.recipe.id }
 
     fun visible(matches: List<CraftingMatch>, uniqueProducts: Int, onlyComplete: Boolean): List<CraftingMatch> =
         when {

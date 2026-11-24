@@ -1,6 +1,6 @@
 package dev.dotfood
 
 internal object SupportContact {
-    // Set a real support address here before enabling email feedback.
-    const val EMAIL = ""
+    const val EMAIL = "bednyjakk@gmail.com"
+    const val TELEGRAM_USERNAME = "mnhsjdksksmwl"
 }

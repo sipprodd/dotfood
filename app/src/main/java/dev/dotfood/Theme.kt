@@ -25,7 +25,6 @@ object Layout {
 object Motion {
     const val select = 160
     const val screen = 200
-    const val language = 220
 }
 
 internal enum class AppTheme { System, Light, Dark }

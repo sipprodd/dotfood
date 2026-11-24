@@ -3,11 +3,17 @@ package dev.dotfood.data
 import java.io.IOException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.SerializationException
 import retrofit2.HttpException
 
-internal data class AllergenResults(val recipes: List<Recipe>, val incomplete: Boolean)
+internal data class AllergenResults(
+    val recipes: List<Recipe>,
+    val incomplete: Boolean,
+    val unknownIds: Set<String> = emptySet()
+)
 
 private const val LOOKUP_BUDGET = 24
 private const val LOOKUP_BATCH_SIZE = 4
@@ -18,7 +24,9 @@ internal suspend fun checkAllergenCandidates(
     cached: Map<String, Recipe>,
     lookup: suspend (String) -> Recipe?
 ): AllergenResults {
+    val context = coroutineContext
     val possibleMatches = candidates.filter { candidate ->
+        context.ensureActive()
         exclusions.none { it.statusIn(candidate) == AllergenStatus.Detected }
     }
     val resolved = possibleMatches.associateByTo(linkedMapOf(), Recipe::id) { candidate ->
@@ -26,6 +34,7 @@ internal suspend fun checkAllergenCandidates(
     }
     val unresolved = resolved.values.asSequence()
         .filter { recipe ->
+            context.ensureActive()
             val statuses = exclusions.map { it.statusIn(recipe) }
             AllergenStatus.Unknown in statuses && AllergenStatus.Detected !in statuses
         }
@@ -45,15 +54,16 @@ internal suspend fun checkAllergenCandidates(
     }
 
     val matches = mutableListOf<Recipe>()
-    var incomplete = false
+    val unknown = mutableSetOf<String>()
     for (candidate in possibleMatches) {
+        context.ensureActive()
         val recipe = resolved.getValue(candidate.id)
         val statuses = exclusions.map { it.statusIn(recipe) }
         if (AllergenStatus.Detected in statuses) continue
-        if (AllergenStatus.Unknown in statuses) incomplete = true
+        if (AllergenStatus.Unknown in statuses) unknown.add(candidate.id)
         else matches.add(candidate)
     }
-    return AllergenResults(matches, incomplete)
+    return AllergenResults(matches, unknown.isNotEmpty(), unknown)
 }
 
 private suspend fun lookupForAllergens(id: String, lookup: suspend (String) -> Recipe?): Result<Recipe?> =

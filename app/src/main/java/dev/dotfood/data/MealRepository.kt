@@ -4,6 +4,14 @@ import android.util.LruCache
 import dev.dotfood.BuildConfig
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -38,11 +46,10 @@ internal data class RecipeFilters(
     val ingredients: Set<String> = emptySet()
 )
 
-internal data class CraftingCandidates(
-    val recipes: List<Recipe>,
-    val incomplete: Boolean,
-    val limited: Boolean = false
-)
+internal sealed interface CraftingUpdate {
+    data class Batch(val recipes: List<Recipe>) : CraftingUpdate
+    data class Finished(val incomplete: Boolean, val limited: Boolean) : CraftingUpdate
+}
 
 class MealRepository {
     private companion object {
@@ -50,33 +57,62 @@ class MealRepository {
         val details = LruCache<String, Recipe>(64)
         val craftingFilters = LruCache<String, List<String>>(120)
         val craftingDetails = LruCache<String, Recipe>(160)
+        val dictionaries = TimedCache<List<String>>(4)
+        val filterCache = TimedCache<List<Recipe>>(24)
+
+        val lookupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val lookupLock = Any()
+        val activeLookups = mutableMapOf<String, ActiveLookup>()
+
+        val api by lazy {
+            val json = Json { ignoreUnknownKeys = true }
+            Retrofit.Builder()
+                .baseUrl("https://www.themealdb.com/api/json/v1/${BuildConfig.MEALDB_KEY}/")
+                .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+                .build().create(MealApi::class.java)
+        }
     }
 
-    private val api by lazy {
-        val json = Json { ignoreUnknownKeys = true }
-        Retrofit.Builder()
-            .baseUrl("https://www.themealdb.com/api/json/v1/${BuildConfig.MEALDB_KEY}/")
-            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
-            .build().create(MealApi::class.java)
+    private class ActiveLookup(val result: Deferred<Recipe?>, var consumers: Int = 0)
+
+    private class TimedCache<T>(capacity: Int) {
+        private data class Entry<T>(val storedAt: Long, val value: T)
+        private val entries = LruCache<String, Entry<T>>(capacity)
+
+        suspend fun getOrLoad(key: String, load: suspend () -> T): T {
+            entries.get(key)?.let {
+                if (System.nanoTime() - it.storedAt < 300_000_000_000L) return it.value
+            }
+            val value = load()
+            kotlin.coroutines.coroutineContext.ensureActive()
+            entries.put(key, Entry(System.nanoTime(), value))
+            return value
+        }
+    }
+
+    private suspend fun categoryNames() = dictionaries.getOrLoad("category-names") {
+        api.categoryNames()?.meals.names()
     }
 
     suspend fun categories(): List<String> = withContext(Dispatchers.IO) {
         val primary = try {
-            api.categories()?.categories.names()
+            dictionaries.getOrLoad("categories") { api.categories()?.categories.names() }
         } catch (_: IOException) {
             emptyList()
         } catch (_: retrofit2.HttpException) {
             emptyList()
         }
-        primary.ifEmpty { api.categoryNames()?.meals.names() }
+        primary.ifEmpty { categoryNames() }
     }
 
     suspend fun meals(category: String): List<Recipe> = withContext(Dispatchers.IO) {
-        api.filter(category)?.meals.orEmpty().mapNotNull { it?.toRecipe(category) }
-            .distinctBy { it.id }.sortedWith(compareBy({ it.name }, { it.id }))
+        filterCache.getOrLoad("category:$category") {
+            api.filter(category)?.meals.orEmpty().mapNotNull { it?.toRecipe(category) }
+                .distinctBy { it.id }.sortedWith(compareBy({ it.name }, { it.id }))
+        }
     }
 
-    internal suspend fun craftingCandidates(productTerms: List<List<String>>): CraftingCandidates = withContext(Dispatchers.IO) {
+    internal fun craftingCandidates(productTerms: List<List<String>>): Flow<CraftingUpdate> = flow<CraftingUpdate> {
         val byTerm = mutableMapOf<String, List<String>>()
         var incomplete = false
         val terms = productTerms.flatten().distinct()
@@ -103,7 +139,7 @@ class MealRepository {
             groups.mapNotNull { it.getOrNull(index) }
         }.distinct().sortedByDescending { occurrences[it] }
         val cached = (details.snapshot() + craftingDetails.snapshot()).values
-        val checked = ArrayList<Recipe>()
+        if (cached.isNotEmpty()) emit(CraftingUpdate.Batch(cached.toList()))
         for (batch in candidates.asSequence().filter { craftingDetails.get(it) == null && details.get(it) == null }
             .take(40).toList().chunked(4)) {
             val results = coroutineScope {
@@ -120,12 +156,13 @@ class MealRepository {
                 }.awaitAll()
             }
             if (results.any { it.isFailure }) incomplete = true
-            checked.addAll(results.mapNotNull { it.getOrNull() })
+            val batchRecipes = results.mapNotNull { it.getOrNull() }
+            if (batchRecipes.isNotEmpty()) emit(CraftingUpdate.Batch(batchRecipes))
             if (results.all { it.isFailure }) break
         }
-        CraftingCandidates((checked + cached).distinctBy(Recipe::id), incomplete,
-            limited = candidates.any { craftingDetails.get(it) == null && details.get(it) == null })
-    }
+        emit(CraftingUpdate.Finished(incomplete,
+            limited = candidates.any { craftingDetails.get(it) == null && details.get(it) == null }))
+    }.flowOn(Dispatchers.IO)
 
     private suspend fun craftingIds(term: String): Result<List<String>> {
         val input = term.replace(' ', '_')
@@ -145,10 +182,46 @@ class MealRepository {
         val sourceId = id.removePrefix(MEAL_ID_PREFIX)
         if (sourceId.isEmpty() || sourceId.any { it !in '0'..'9' }) return@withContext null
         val recipeId = MEAL_ID_PREFIX + sourceId
-        (details.get(recipeId) ?: craftingDetails.get(recipeId))?.let { return@withContext it }
-        api.lookup(sourceId)?.meals.orEmpty().filterNotNull().firstNotNullOfOrNull { dto ->
-            dto.toRecipe(fromDetails = true)?.takeIf { it.id == recipeId }
-        }?.also { details.put(recipeId, it) }
+        val request = synchronized(lookupLock) {
+            (details.get(recipeId) ?: craftingDetails.get(recipeId))?.let { return@withContext it }
+            val pending = activeLookups[recipeId] ?: startLookup(recipeId, sourceId)
+            pending.consumers++
+            pending
+        }
+        try {
+            request.result.await()
+        } finally {
+            synchronized(lookupLock) {
+                request.consumers--
+                if (request.consumers == 0 && activeLookups[recipeId] === request) {
+                    activeLookups.remove(recipeId)
+                    request.result.cancel()
+                }
+            }
+        }
+    }
+
+    // Call with lookupLock held. A waiter starts the lazy task after joining the registry.
+    private fun startLookup(recipeId: String, sourceId: String): ActiveLookup {
+        lateinit var request: ActiveLookup
+        val task = lookupScope.async(start = CoroutineStart.LAZY) {
+            val result = api.lookup(sourceId)?.meals.orEmpty().filterNotNull().firstNotNullOfOrNull { dto ->
+                dto.toRecipe(fromDetails = true)?.takeIf { it.id == recipeId }
+            }
+            synchronized(lookupLock) {
+                ensureActive()
+                if (result != null && activeLookups[recipeId] === request) details.put(recipeId, result)
+            }
+            result
+        }
+        request = ActiveLookup(task)
+        activeLookups[recipeId] = request
+        task.invokeOnCompletion {
+            synchronized(lookupLock) {
+                if (activeLookups[recipeId] === request) activeLookups.remove(recipeId)
+            }
+        }
+        return request
     }
 
     suspend fun search(name: String): List<Recipe> = withContext(Dispatchers.IO) {
@@ -160,41 +233,54 @@ class MealRepository {
     internal suspend fun checkAllergens(
         candidates: List<Recipe>,
         exclusions: Set<ExcludedAllergen>
-    ): AllergenResults = checkAllergenCandidates(
-        candidates, exclusions, details.snapshot() + craftingDetails.snapshot(), ::recipe
-    )
+    ): AllergenResults = withContext(Dispatchers.Default) {
+        checkAllergenCandidates(candidates, exclusions, details.snapshot() + craftingDetails.snapshot(), ::recipe)
+    }
 
     internal suspend fun find(query: String, filters: RecipeFilters): List<Recipe> = withContext(Dispatchers.IO) {
-        var matches = if (query.isEmpty()) null else search(query).associateBy(Recipe::id)
+        var matches = if (query.isEmpty()) null else {
+            val found = search(query)
+            withContext(Dispatchers.Default) { found.associateBy(Recipe::id) }
+        }
         if (matches?.isEmpty() == true) return@withContext emptyList()
 
         if (filters.categories.isNotEmpty()) {
-            val names = api.categoryNames()?.meals.names()
+            val names = categoryNames()
             val group = names.filter { it in filters.categories }.flatMap { meals(it) }
-            matches = intersect(matches, group)
+            matches = withContext(Dispatchers.Default) { intersect(matches, group) }
         }
         if (matches?.isEmpty() == true) return@withContext emptyList()
 
         if (filters.cuisines.isNotEmpty()) {
-            val names = api.areaNames()?.meals.orEmpty().mapNotNull { it?.strArea.clean() }.distinct()
-            val group = names.filter { it in filters.cuisines }.flatMap { area ->
-                api.filter(area = area)?.meals.orEmpty().mapNotNull { it?.toRecipe(area = area) }
+            val names = dictionaries.getOrLoad("areas") {
+                api.areaNames()?.meals.orEmpty().mapNotNull { it?.strArea.clean() }.distinct()
             }
-            matches = intersect(matches, group)
+            val group = names.filter { it in filters.cuisines }.flatMap { area ->
+                filterCache.getOrLoad("area:$area") {
+                    api.filter(area = area)?.meals.orEmpty().mapNotNull { it?.toRecipe(area = area) }
+                }
+            }
+            matches = withContext(Dispatchers.Default) { intersect(matches, group) }
         }
         if (matches?.isEmpty() == true) return@withContext emptyList()
 
         if (filters.ingredients.isNotEmpty()) {
-            val names = api.ingredientNames()?.meals.orEmpty().mapNotNull { it?.strIngredient.clean() }.toSet()
+            val names = dictionaries.getOrLoad("ingredients") {
+                api.ingredientNames()?.meals.orEmpty().mapNotNull { it?.strIngredient.clean() }
+            }.toHashSet()
             if (!names.containsAll(filters.ingredients)) return@withContext emptyList()
             for (ingredient in filters.ingredients.sorted()) {
-                val group = api.filter(ingredient = ingredient.replace(' ', '_'))
-                    ?.meals.orEmpty().mapNotNull { it?.toRecipe() }
-                matches = intersect(matches, group)
-                if (matches.isEmpty()) break
+                val group = filterCache.getOrLoad("ingredient:$ingredient") {
+                    api.filter(ingredient = ingredient.replace(' ', '_'))
+                        ?.meals.orEmpty().mapNotNull { it?.toRecipe() }
+                }
+                matches = withContext(Dispatchers.Default) { intersect(matches, group) }
+                if (matches?.isEmpty() == true) break
             }
         }
-        matches?.values.orEmpty().sortedWith(compareBy(Recipe::name, Recipe::id))
+        withContext(Dispatchers.Default) {
+            matches?.values.orEmpty().sortedWith(compareBy(Recipe::name, Recipe::id))
+        }
     }
 }
 

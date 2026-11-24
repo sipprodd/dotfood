@@ -6,4 +6,16 @@ local.properties
 *.iml
 *.jks
 *.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.properties
+signing.properties
+key.properties
+secrets.properties
+.env
+.env.*
+*.apk
+*.aab
 *.hprof

@@ -16,7 +16,6 @@ import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import dev.dotfood.data.RecipeFilters
 import dev.dotfood.data.ExcludedAllergen
 

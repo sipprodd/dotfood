@@ -19,8 +19,7 @@ internal val brandYellow = Color(0xFFF2CE49)
 @Composable
 internal fun BrandMark(
     modifier: Modifier = Modifier,
-    textColor: Color = MaterialTheme.colorScheme.onBackground,
-    dotColor: Color = brandYellow
+    textColor: Color = MaterialTheme.colorScheme.onBackground
 ) {
     val name = stringResource(R.string.app_name)
     Row(
@@ -31,6 +30,6 @@ internal fun BrandMark(
             Text(letter.toString(), style = Type.brand, color = textColor)
         }
         Spacer(Modifier.width(Layout.grid))
-        Box(Modifier.size(8.dp).background(dotColor, CircleShape))
+        Box(Modifier.size(8.dp).background(brandYellow, CircleShape))
     }
 }

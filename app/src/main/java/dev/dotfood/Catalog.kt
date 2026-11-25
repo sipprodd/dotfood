@@ -43,8 +43,9 @@ internal fun Catalog(
     val colors = MaterialTheme.colorScheme
     val query = rememberTextFieldState()
     var filters by rememberSaveable(stateSaver = FilterSelectionSaver) { mutableStateOf(emptyMap()) }
-    val criteria = SearchCriteria(query.text.toString().trim(), filters.recipeFilters())
-    val allergens = filters.excludedAllergens()
+    val recipeFilters = remember(filters) { filters.recipeFilters() }
+    val criteria = SearchCriteria(query.text.toString().trim(), recipeFilters)
+    val allergens = remember(filters) { filters.excludedAllergens() }
     val requestedState = observedState.takeIf { it.criteria == criteria && it.allergens == allergens }
         ?: CatalogState(allergens = allergens)
     var lastShown by remember { mutableStateOf<CatalogState?>(null) }
@@ -60,9 +61,8 @@ internal fun Catalog(
             allergenCheckIncomplete = previous?.allergenCheckIncomplete == true
         )
     } else requestedState
-    LaunchedEffect(home) {
-        snapshotFlow { SearchCriteria(query.text.toString().trim(), filters.recipeFilters()) to filters.excludedAllergens() }
-            .collect { (selection, excluded) -> home.updateSearch(selection, excluded) }
+    LaunchedEffect(home, criteria, allergens) {
+        home.updateSearch(criteria, allergens)
     }
     var showFilters by rememberSaveable { mutableStateOf(false) }
     var lastReset by rememberSaveable { mutableIntStateOf(resetRequest) }

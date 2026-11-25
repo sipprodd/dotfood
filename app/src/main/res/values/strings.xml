@@ -128,15 +128,12 @@
         <item quantity="other">%1$d recipes</item>
     </plurals>
 
-    <string name="settings_title">Settings</string>
-    <string name="settings_back">Back</string>
     <string name="settings_open">Open options menu</string>
     <string name="settings_faq">FAQ</string>
     <string name="settings_theme">Appearance</string>
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
-    <string name="settings_help">Help and support</string>
     <string name="settings_about">About</string>
 
     <string name="faq_title">Questions and answers</string>

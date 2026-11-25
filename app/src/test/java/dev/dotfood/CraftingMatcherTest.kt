@@ -30,7 +30,7 @@ class CraftingMatcherTest {
             recipe("complete", "egg"), recipe("two missing", "egg", "onion", "salt", "milk")
         )
         assertEquals(listOf("more", "two missing", "complete", "less"),
-            CraftingMatcher.match(dishes, listOf("onion", "egg")).map { it.recipe.id })
+            CraftingMatcher.rank(CraftingMatcher.match(dishes, listOf("onion", "egg"))) {}.map { it.recipe.id })
     }
 
     @Test fun eachAdditionalProductNarrowsTheInitialResults() {
@@ -100,10 +100,9 @@ class CraftingMatcherTest {
     }
 
     @Test fun candidateQueriesUseIngredientNamesAndOnlyKnownProducts() {
-        val groups = CraftingProductCatalog.candidateTerms(setOf("mince", "tomato", "unknown"))
-        assertEquals(2, groups.size)
-        assertTrue(groups.flatten().containsAll(listOf("tomatoes", "tomato", "minced beef")))
-        assertTrue("unknown" !in groups.flatten())
+        assertTrue(CraftingProductCatalog.candidateTerms("mince").contains("minced beef"))
+        assertTrue(CraftingProductCatalog.candidateTerms("tomato").containsAll(listOf("tomatoes", "tomato")))
+        assertTrue(CraftingProductCatalog.candidateTerms("unknown").isEmpty())
     }
 
     private fun recipe(id: String, vararg ingredients: String) = Recipe(

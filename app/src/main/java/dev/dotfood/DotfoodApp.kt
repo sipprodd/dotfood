@@ -44,11 +44,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.*
 
-private enum class Route(val label: Int?) {
-    Catalog(R.string.home), RecipeDetails(null), Favorites(R.string.favorites), Crafting(R.string.crafting)
+private enum class MainTab(val label: Int) {
+    Crafting(R.string.crafting), Catalog(R.string.home), Favorites(R.string.favorites)
 }
 
-private val tabs = listOf(Route.Crafting, Route.Catalog, Route.Favorites)
+private const val recipeDetailsRoute = "RecipeDetails"
+private val tabs = MainTab.entries
 
 @Composable
 internal fun DotfoodApp(settings: SettingsViewModel) {
@@ -63,7 +64,7 @@ internal fun DotfoodApp(settings: SettingsViewModel) {
         favoritesModel.errors.collect { snackbar.showSnackbar(resources.getString(it)) }
     }
     val controller = rememberNavController()
-    val catalogPage = tabs.indexOf(Route.Catalog)
+    val catalogPage = tabs.indexOf(MainTab.Catalog)
     val pager = rememberPagerState(initialPage = catalogPage) { tabs.size }
     val scope = rememberCoroutineScope()
     var tabMotion by remember { mutableStateOf<Job?>(null) }
@@ -72,11 +73,11 @@ internal fun DotfoodApp(settings: SettingsViewModel) {
         tabMotion = scope.launch { pager.animateScrollToPage(page, animationSpec = tween(Motion.screen)) }
     }
     val openRecipe: (String) -> Unit = { id ->
-        controller.navigate("${Route.RecipeDetails.name}/${Uri.encode(id)}") { launchSingleTop = true }
+        controller.navigate("$recipeDetailsRoute/${Uri.encode(id)}") { launchSingleTop = true }
     }
     val changeFavorite: (String, Boolean) -> Unit = { id, saved -> favoritesModel.setSaved(id, saved) }
     val entry by controller.currentBackStackEntryAsState()
-    val current = entry?.destination?.route ?: Route.Catalog.name
+    val current = entry?.destination?.route ?: MainTab.Catalog.name
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val colors = MaterialTheme.colorScheme
     Column(
@@ -84,11 +85,11 @@ internal fun DotfoodApp(settings: SettingsViewModel) {
     ) {
         Box(Modifier.weight(1f)) {
             NavHost(
-                controller, startDestination = Route.Catalog.name, modifier = Modifier.fillMaxSize(),
+                controller, startDestination = MainTab.Catalog.name, modifier = Modifier.fillMaxSize(),
                 enterTransition = { fadeIn(tween(Motion.screen)) },
                 exitTransition = { fadeOut(tween(Motion.screen)) }
             ) {
-                composable(Route.Catalog.name) {
+                composable(MainTab.Catalog.name) {
                     BackHandler(enabled = pager.currentPage != catalogPage && panel == null) {
                         moveTo(catalogPage)
                     }
@@ -99,23 +100,22 @@ internal fun DotfoodApp(settings: SettingsViewModel) {
                         userScrollEnabled = panel == null && !keyboardVisible
                     ) { page ->
                         when (tabs[page]) {
-                            Route.Catalog -> {
+                            MainTab.Catalog -> {
                                 val favorites by favoritesModel.state.collectAsStateWithLifecycle()
                                 Catalog(catalogReset, openRecipe, openSettings, favorites, changeFavorite)
                             }
-                            Route.Crafting -> CraftingScreen(favoritesModel.state, openRecipe, changeFavorite, openSettings)
-                            Route.Favorites -> {
+                            MainTab.Crafting -> CraftingScreen(favoritesModel.state, openRecipe, changeFavorite, openSettings)
+                            MainTab.Favorites -> {
                                 val favorites by favoritesModel.state.collectAsStateWithLifecycle()
                                 val sort by settings.favoritesSort.collectAsStateWithLifecycle()
                                 FavoritesScreen(favorites, sort, settings::setFavoritesSort, openRecipe, changeFavorite,
                                     favoritesModel::retry, openSettings)
                             }
-                            Route.RecipeDetails -> Unit
                         }
                     }
                 }
                 composable(
-                    "${Route.RecipeDetails.name}/{id}",
+                    "$recipeDetailsRoute/{id}",
                     arguments = listOf(navArgument("id") { type = NavType.StringType })
                 ) {
                     val favorites by favoritesModel.state.collectAsStateWithLifecycle()
@@ -127,11 +127,11 @@ internal fun DotfoodApp(settings: SettingsViewModel) {
                 }
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
-            if (current == Route.Catalog.name) {
+            if (current == MainTab.Catalog.name) {
                 panel?.let { SettingsSheet(it, settings) { panel = null } }
             }
         }
-        if (current == Route.Catalog.name && !keyboardVisible) {
+        if (current == MainTab.Catalog.name && !keyboardVisible) {
             FloatingTabs(pager, Modifier.align(Alignment.CenterHorizontally)) { page ->
                 if (!pager.isScrollInProgress && pager.currentPage == page) {
                     if (page == catalogPage) catalogReset++
@@ -212,7 +212,7 @@ private fun FloatingTabs(pager: PagerState, modifier: Modifier, onSelect: (Int) 
                     val selected = pager.currentPage == index
                     val position = pager.currentPage + pager.currentPageOffsetFraction
                     val fraction = (1f - abs(position - index)).coerceIn(0f, 1f)
-                    val label = stringResource(requireNotNull(route.label))
+                    val label = stringResource(route.label)
                     val tint = lerp(colors.onSurfaceVariant, colors.onPrimary, fraction)
                     Row(
                         Modifier.widthIn(min = Layout.touch, max = activeWidth)
@@ -224,10 +224,9 @@ private fun FloatingTabs(pager: PagerState, modifier: Modifier, onSelect: (Int) 
                         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
                     ) {
                         when (route) {
-                            Route.Catalog -> Box(Modifier.size(10.dp).background(tint, CircleShape))
-                            Route.Favorites -> Icon(painterResource(R.drawable.ic_heart), null, tint = tint)
-                            Route.Crafting -> Icon(painterResource(R.drawable.ic_crafting), null, tint = tint)
-                            Route.RecipeDetails -> Unit
+                            MainTab.Catalog -> Box(Modifier.size(10.dp).background(tint, CircleShape))
+                            MainTab.Favorites -> Icon(painterResource(R.drawable.ic_heart), null, tint = tint)
+                            MainTab.Crafting -> Icon(painterResource(R.drawable.ic_crafting), null, tint = tint)
                         }
                         Text(label, Modifier.clipToBounds().layout { measurable, constraints ->
                             val placeable = measurable.measure(constraints.copy(minWidth = 0))

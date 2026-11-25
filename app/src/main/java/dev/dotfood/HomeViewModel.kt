@@ -129,7 +129,7 @@ internal class HomeViewModel : ViewModel() {
                 emit(raw.copy(recipes = kept, loading = true,
                     allergenCheckIncomplete = previous?.result?.incomplete == true))
             }
-            val newResult = if (candidates.isEmpty()) AllergenResults(emptyList(), false)
+            val newResult = if (candidates.isEmpty()) AllergenResults(emptyList())
                 else repository.checkAllergens(candidates, request.allergens)
             val result = withContext(Dispatchers.Default) {
                 val accepted = (kept + newResult.recipes).mapTo(HashSet(), Recipe::id)
@@ -137,7 +137,7 @@ internal class HomeViewModel : ViewModel() {
                 AllergenResults(raw.recipes.filter {
                     ensureActive()
                     it.id in accepted
-                }, unknown.isNotEmpty(), unknown)
+                }, unknown)
             }
             if (requests.value == request) {
                 checkedCatalog = CheckedCatalog(request, raw.recipes, result)

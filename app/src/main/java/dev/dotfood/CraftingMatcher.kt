@@ -15,38 +15,40 @@ internal data class CraftingMatch(
 
 internal object CraftingMatcher {
     fun match(
-        recipes: List<Recipe>,
+        recipes: Collection<Recipe>,
         products: Collection<String>,
         checkCancelled: () -> Unit = {}
     ): List<CraftingMatch> {
-        val available = products.filter { it in CraftingProductCatalog.byId }.toSet()
-        if (available.isEmpty()) return emptyList()
+        val selected = products.toSet()
+        if (selected.isEmpty()) return emptyList()
         val seen = HashSet<String>()
         return recipes.mapNotNull { recipe ->
             checkCancelled()
-            if (!seen.add(recipe.id)) return@mapNotNull null
-            val required = recipe.ingredients.map { it.name }.filter { normalizeProduct(it).isNotEmpty() }
-                .distinctBy(CraftingProductCatalog::requirementKey)
-            val fits = required.associateWith { CraftingProductCatalog.fit(it, available) }
-            val missing = fits.filterValues { it != IngredientFit.Reliable }.keys.toList()
-            val conditional = fits.filterValues { it == IngredientFit.Conditional }.keys.toList()
-            val matched = required.size - missing.size
-            if (matched == 0 && conditional.isEmpty()) return@mapNotNull null
-            // Several varieties can refer to the same selected product.
-            val selectedMatches = required.flatMap { CraftingProductCatalog.matchingProducts(it, available) }.toSet().size
-            CraftingMatch(recipe, selectedMatches, matched, missing, conditional)
-        }.sortedWith { first, second ->
-            checkCancelled()
-            order.compare(first, second)
+            if (seen.add(recipe.id)) matchRecipe(recipe, selected) else null
         }
     }
 
-    fun merge(saved: List<CraftingMatch>, remote: List<CraftingMatch>, checkCancelled: () -> Unit): List<CraftingMatch> {
-        val seen = HashSet<String>()
-        return (saved + remote).filter {
-            checkCancelled()
-            seen.add(it.recipe.id)
-        }.let { rank(it, checkCancelled) }
+    fun matchRecipe(recipe: Recipe, selected: Set<String>): CraftingMatch? {
+        val requirements = HashSet<String>()
+        val matchedProducts = HashSet<String>()
+        val missing = mutableListOf<String>()
+        val conditional = mutableListOf<String>()
+        var matched = 0
+        for (ingredient in recipe.ingredients) {
+            val name = ingredient.name
+            val key = CraftingProductCatalog.requirementKey(name)
+            if (key.isEmpty() || !requirements.add(key)) continue
+            when (CraftingProductCatalog.fit(name, selected) { matchedProducts.add(it) }) {
+                IngredientFit.Reliable -> matched++
+                IngredientFit.Conditional -> {
+                    conditional.add(name)
+                    missing.add(name)
+                }
+                IngredientFit.Unavailable -> missing.add(name)
+            }
+        }
+        if (matchedProducts.isEmpty()) return null
+        return CraftingMatch(recipe, matchedProducts.size, matched, missing, conditional)
     }
 
     fun rank(matches: List<CraftingMatch>, checkCancelled: () -> Unit) =

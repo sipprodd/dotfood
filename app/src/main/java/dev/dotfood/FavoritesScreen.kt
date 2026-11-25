@@ -33,19 +33,19 @@ internal enum class FavoritesSort(val label: Int) {
         else -> null
     }?.trim()?.takeIf { it.isNotEmpty() }
 
-    fun order(recipes: Collection<Recipe>): List<Recipe> {
+    val grouped get() = this == Category || this == Cuisine
+
+    fun sections(recipes: Collection<Recipe>): Map<String?, List<Recipe>> {
         // Room supplies savedAt DESC, id ASC; the snapshot map retains that order.
-        if (this == Recent) return recipes.toList()
-        if (this == Oldest) return recipes.reversed()
+        if (this == Recent) return mapOf(null to recipes.toList())
+        if (this == Oldest) return mapOf(null to recipes.reversed())
         val byName = compareBy<Recipe> { it.name.trim().lowercase(Locale.ROOT) }
-        val comparator = when (this) {
-            Category, Cuisine -> compareBy<Recipe, String?>(nullsLast(naturalOrder<String>())) {
-                groupLabel(it)?.lowercase(Locale.ROOT)
-            }.then(byName)
-            NameDesc -> byName.reversed()
-            else -> byName
-        }
-        return recipes.sortedWith(comparator.thenBy { it.id })
+        val order = (if (this == NameDesc) byName.reversed() else byName).thenBy { it.id }
+        if (!grouped) return mapOf(null to recipes.sortedWith(order))
+
+        return recipes.groupBy { groupLabel(it)?.lowercase(Locale.ROOT) }
+            .toSortedMap(nullsLast(naturalOrder<String>()))
+            .mapValues { (_, group) -> group.sortedWith(order) }
     }
 }
 
@@ -59,12 +59,7 @@ internal fun FavoritesScreen(
     retry: () -> Unit,
     onSettings: (SettingsPanel) -> Unit
 ) {
-    val recipes = remember(state.recipes, sort) { sort.order(state.recipes?.values.orEmpty()) }
-    val grouped = sort == FavoritesSort.Category || sort == FavoritesSort.Cuisine
-    val sections = remember(recipes, sort) {
-        if (grouped) recipes.groupBy { sort.groupLabel(it)?.lowercase(Locale.ROOT) }
-        else mapOf(null to recipes)
-    }
+    val sections = remember(state.recipes, sort) { sort.sections(state.recipes?.values.orEmpty()) }
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
@@ -75,7 +70,7 @@ internal fun FavoritesScreen(
         item(key = "heading", span = { GridItemSpan(maxLineSpan) }) {
             DotfoodHeader(R.string.favorites, Modifier.fillMaxWidth(), followingItemSpacing = Layout.gap, onSettings = onSettings)
         }
-        if (recipes.isNotEmpty()) item(key = "sort", span = { GridItemSpan(maxLineSpan) }) {
+        if (!state.recipes.isNullOrEmpty()) item(key = "sort", span = { GridItemSpan(maxLineSpan) }) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                 Box {
                     val menu = remember { MutableTransitionState(false) }
@@ -105,7 +100,7 @@ internal fun FavoritesScreen(
                 val label = stringResource(R.string.loading_favorites)
                 LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = label })
             }
-            recipes.isEmpty() && state.unreadableIds.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
+            state.recipes.isEmpty() && state.unreadableIds.isEmpty() -> item(span = { GridItemSpan(maxLineSpan) }) {
                 EmptyMessage(R.string.favorites_empty)
             }
         }
@@ -113,7 +108,7 @@ internal fun FavoritesScreen(
             UnreadableFavorite(state.canChange(id)) { onFavoriteChange(id, false) }
         }
         sections.forEach { (key, section) ->
-            if (grouped) {
+            if (sort.grouped) {
                 item(key = "group:${sort.name}:${key.orEmpty()}", contentType = "group",
                     span = { GridItemSpan(maxLineSpan) }) {
                     Row(verticalAlignment = Alignment.CenterVertically,

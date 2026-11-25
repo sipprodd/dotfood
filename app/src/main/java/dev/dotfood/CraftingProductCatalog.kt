@@ -191,30 +191,33 @@ internal object CraftingProductCatalog {
         product.conditional.map { it to product.id }
     }.groupBy({ it.first }, { it.second })
 
-    fun matchingProducts(ingredient: String, selected: Set<String>): List<String> {
+    fun fit(ingredient: String, selected: Set<String>, onMatch: (String) -> Unit = {}): IngredientFit {
         val key = normalizeProduct(ingredient)
-        val exact = reliableIds[key]?.takeIf { it in selected }
-        return if (exact != null) listOf(exact) else conditionalIds[key].orEmpty().filter { it in selected }
-    }
-
-    fun fit(ingredient: String, selected: Set<String>): IngredientFit {
-        val key = normalizeProduct(ingredient)
-        return when {
-            reliableIds[key]?.let { it in selected } == true -> IngredientFit.Reliable
-            conditionalIds[key].orEmpty().any { it in selected } -> IngredientFit.Conditional
-            else -> IngredientFit.Unavailable
+        val exact = reliableIds[key]
+        if (exact != null && exact in selected) {
+            onMatch(exact)
+            return IngredientFit.Reliable
         }
+        var fit = IngredientFit.Unavailable
+        for (id in conditionalIds[key].orEmpty()) {
+            if (id in selected) {
+                onMatch(id)
+                fit = IngredientFit.Conditional
+            }
+        }
+        return fit
     }
 
     fun reliableProduct(ingredient: String): CraftingProduct? =
         reliableIds[normalizeProduct(ingredient)]?.let { byId[it] }
 
-    fun requirementKey(ingredient: String): String =
-        reliableIds[normalizeProduct(ingredient)]?.let { "product:$it" } ?: normalizeProduct(ingredient)
-
-    fun candidateTerms(selection: Set<String>): List<List<String>> = selection.sorted().mapNotNull { id ->
-        byId[id]?.let { it.reliable.take(2) + it.conditional.take(2) }
+    fun requirementKey(ingredient: String): String {
+        val key = normalizeProduct(ingredient)
+        return reliableIds[key]?.let { "product:$it" } ?: key
     }
+
+    fun candidateTerms(productId: String): List<String> =
+        byId[productId]?.let { it.reliable.take(2) + it.conditional.take(2) }.orEmpty().distinct()
 
     private fun product(
         id: String, category: ProductCategory, emoji: String, label: Int, exact: String,

@@ -71,7 +71,7 @@ internal fun AboutScreen() {
 private fun LogoSample(background: Color, foreground: Color) {
     Surface(Modifier.fillMaxWidth().height(112.dp), shape = Layout.field, color = background) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            BrandMark(textColor = foreground, dotColor = brandYellow)
+            BrandMark(textColor = foreground)
         }
     }
 }

@@ -11,9 +11,10 @@ import retrofit2.HttpException
 
 internal data class AllergenResults(
     val recipes: List<Recipe>,
-    val incomplete: Boolean,
     val unknownIds: Set<String> = emptySet()
-)
+) {
+    val incomplete get() = unknownIds.isNotEmpty()
+}
 
 private const val LOOKUP_BUDGET = 24
 private const val LOOKUP_BATCH_SIZE = 4
@@ -63,7 +64,7 @@ internal suspend fun checkAllergenCandidates(
         if (AllergenStatus.Unknown in statuses) unknown.add(candidate.id)
         else matches.add(candidate)
     }
-    return AllergenResults(matches, unknown.isNotEmpty(), unknown)
+    return AllergenResults(matches, unknown)
 }
 
 private suspend fun lookupForAllergens(id: String, lookup: suspend (String) -> Recipe?): Result<Recipe?> =

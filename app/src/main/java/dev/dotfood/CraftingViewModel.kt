@@ -72,7 +72,7 @@ internal class CraftingViewModel(private val savedState: SavedStateHandle) : Vie
                 val local = favorites.map { it.recipes }
                     .distinctUntilChanged { previous, next -> previous === next }
                     .mapLatest { recipes -> matchOnDefault(recipes?.values.orEmpty(), base) }
-                val remote = remoteResults(base)
+                val remote = remoteResults(first)
                 var lastSelection = emptySet<String>()
                 val refined = HashMap<String, MatchedRecipe>()
                 combine(selection, local, remote) { ordered, saved, network -> Triple(ordered, saved, network) }
@@ -80,19 +80,19 @@ internal class CraftingViewModel(private val savedState: SavedStateHandle) : Vie
                         if (ordered.firstOrNull() != first || ordered != orderedProducts()) return@collectLatest
                         val selected = ordered.toSet()
                         val result = withContext(Dispatchers.Default) {
-                            val candidates = CraftingMatcher.merge(saved, network.matches) { ensureActive() }
+                            val candidates = (saved + network.matches).distinctBy { it.recipe.id }
                             if (selected != lastSelection) {
                                 refined.clear()
                                 lastSelection = selected
                             }
-                            val ranked = if (selected == base) candidates else {
-                                val changed = candidates.map { it.recipe }.filter { refined[it.id]?.recipe != it }
-                                val updates = CraftingMatcher.match(changed, selected) { ensureActive() }
-                                    .associateBy { it.recipe.id }
-                                changed.forEach { refined[it.id] = MatchedRecipe(it, updates[it.id]) }
-                                CraftingMatcher.rank(candidates.mapNotNull { refined[it.recipe.id]?.match }) { ensureActive() }
+                            val evaluated = if (selected == base) candidates else {
+                                refined.keys.retainAll(candidates.mapTo(HashSet()) { it.recipe.id })
+                                updateMatches(refined, candidates.map { it.recipe }, selected) { ensureActive() }
+                                refined.values.mapNotNull { it.match }
                             }
-                            val matches = CraftingMatcher.visible(ranked, selected.size, onlyComplete = false)
+                            val matches = CraftingMatcher.rank(
+                                CraftingMatcher.visible(evaluated, selected.size, onlyComplete = false)
+                            ) { ensureActive() }
                             val finished = network.finished
                             val status = when {
                                 finished == null -> CraftingStatus.Loading
@@ -111,12 +111,13 @@ internal class CraftingViewModel(private val savedState: SavedStateHandle) : Vie
             .also { displayResults = it }
     }
 
-    private fun remoteResults(selected: Set<String>) = flow {
+    private fun remoteResults(first: String) = flow {
+        val selected = setOf(first)
         val processed = HashMap<String, MatchedRecipe>()
         var matches = emptyList<CraftingMatch>()
         emit(RemoteResults())
         delay(250)
-        repository.craftingCandidates(CraftingProductCatalog.candidateTerms(selected))
+        repository.craftingCandidates(CraftingProductCatalog.candidateTerms(first))
             .catch { error ->
                 if (error is CancellationException || error !is Exception) throw error
                 emit(CraftingUpdate.Finished(incomplete = true, limited = false))
@@ -125,14 +126,7 @@ internal class CraftingViewModel(private val savedState: SavedStateHandle) : Vie
                 when (update) {
                     is CraftingUpdate.Batch -> {
                         matches = withContext(Dispatchers.Default) {
-                            val changed = update.recipes.filter {
-                                ensureActive()
-                                processed[it.id]?.recipe != it
-                            }
-                            if (changed.isEmpty()) return@withContext matches
-                            val newMatches = CraftingMatcher.match(changed, selected) { ensureActive() }
-                                .associateBy { it.recipe.id }
-                            changed.forEach { processed[it.id] = MatchedRecipe(it, newMatches[it.id]) }
+                            updateMatches(processed, update.recipes, selected) { ensureActive() }
                             processed.values.mapNotNull { it.match }
                         }
                         emit(RemoteResults(matches))
@@ -142,9 +136,23 @@ internal class CraftingViewModel(private val savedState: SavedStateHandle) : Vie
             }
     }
 
+    private fun updateMatches(
+        cache: MutableMap<String, MatchedRecipe>,
+        recipes: Collection<Recipe>,
+        selected: Set<String>,
+        checkCancelled: () -> Unit
+    ) {
+        for (recipe in recipes) {
+            checkCancelled()
+            if (cache[recipe.id]?.recipe != recipe) {
+                cache[recipe.id] = MatchedRecipe(recipe, CraftingMatcher.matchRecipe(recipe, selected))
+            }
+        }
+    }
+
     private suspend fun matchOnDefault(recipes: Collection<Recipe>, selected: Set<String>) =
         withContext(Dispatchers.Default) {
-            CraftingMatcher.match(recipes.toList(), selected) { ensureActive() }
+            CraftingMatcher.match(recipes, selected) { ensureActive() }
         }
 
     fun add(product: String): Int? {

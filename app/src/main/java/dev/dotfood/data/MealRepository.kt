@@ -112,36 +112,21 @@ class MealRepository {
         }
     }
 
-    internal fun craftingCandidates(productTerms: List<List<String>>): Flow<CraftingUpdate> = flow<CraftingUpdate> {
-        val byTerm = mutableMapOf<String, List<String>>()
+    internal fun craftingCandidates(terms: List<String>): Flow<CraftingUpdate> = flow<CraftingUpdate> {
+        val cached = details.snapshot() + craftingDetails.snapshot()
+        if (cached.isNotEmpty()) emit(CraftingUpdate.Batch(cached.values.toList()))
+
+        val candidates = linkedSetOf<String>()
         var incomplete = false
-        val terms = productTerms.flatten().distinct()
         for (batch in terms.chunked(4)) {
-            val outcomes = coroutineScope {
-                batch.map { term -> async { term to craftingIds(term) } }.awaitAll()
-            }
-            for ((term, outcome) in outcomes) {
-                if (outcome.isFailure) incomplete = true
-                else byTerm[term] = outcome.getOrThrow()
-            }
-            if (outcomes.all { it.second.isFailure }) {
-                // Retain already cached filters, including terms from batches that were not requested.
-                terms.forEach { term ->
-                    craftingFilters.get(term.replace(' ', '_'))?.let { byTerm[term] = it }
-                }
-                break
+            val results = coroutineScope { batch.map { term -> async { craftingIds(term) } }.awaitAll() }
+            for (result in results) {
+                result.onSuccess { candidates.addAll(it) }.onFailure { incomplete = true }
             }
         }
-        val groups = productTerms.map { aliases -> aliases.flatMap { byTerm[it].orEmpty() }.distinct() }
-        // Traverse each ingredient list in turn so a common ingredient cannot fill the budget.
-        val occurrences = groups.flatten().groupingBy { it }.eachCount()
-        val candidates = (0 until (groups.maxOfOrNull { it.size } ?: 0)).flatMap { index ->
-            groups.mapNotNull { it.getOrNull(index) }
-        }.distinct().sortedByDescending { occurrences[it] }
-        val cached = (details.snapshot() + craftingDetails.snapshot()).values
-        if (cached.isNotEmpty()) emit(CraftingUpdate.Batch(cached.toList()))
-        for (batch in candidates.asSequence().filter { craftingDetails.get(it) == null && details.get(it) == null }
-            .take(40).toList().chunked(4)) {
+        val pending = candidates.filterNot(cached::containsKey)
+        var resolved = 0
+        for (batch in pending.take(40).chunked(4)) {
             val results = coroutineScope {
                 batch.map { id ->
                     async {
@@ -157,11 +142,11 @@ class MealRepository {
             }
             if (results.any { it.isFailure }) incomplete = true
             val batchRecipes = results.mapNotNull { it.getOrNull() }
+            resolved += batchRecipes.size
             if (batchRecipes.isNotEmpty()) emit(CraftingUpdate.Batch(batchRecipes))
             if (results.all { it.isFailure }) break
         }
-        emit(CraftingUpdate.Finished(incomplete,
-            limited = candidates.any { craftingDetails.get(it) == null && details.get(it) == null }))
+        emit(CraftingUpdate.Finished(incomplete, limited = resolved < pending.size))
     }.flowOn(Dispatchers.IO)
 
     private suspend fun craftingIds(term: String): Result<List<String>> {

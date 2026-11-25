@@ -18,8 +18,8 @@ class CraftingMatcherTest {
 
     @Test fun completeModeRequiresEveryIngredientIncludingStaples() {
         val dishes = listOf(recipe("rice", "rice", "water", "salt"), recipe("seasoned", "rice", "salt"))
-        val products = listOf("rice", "salt", "oil")
-        assertEquals(listOf("seasoned"), CraftingMatcher.visible(CraftingMatcher.match(dishes, products), 3, true)
+        val products = listOf("rice", "salt")
+        assertEquals(listOf("seasoned"), CraftingMatcher.visible(CraftingMatcher.match(dishes, products), 2, true)
             .map { it.recipe.id })
         assertTrue(CraftingMatcher.match(listOf(recipe("empty")), products).isEmpty())
     }
@@ -33,22 +33,25 @@ class CraftingMatcherTest {
             CraftingMatcher.match(dishes, listOf("onion", "egg")).map { it.recipe.id })
     }
 
-    @Test fun partialResultsApplyTheAdvertisedRules() {
-        val dishes = (1..12).map { recipe(it.toString(), "egg", "milk") } + recipe("remote", "egg", "salt", "milk")
-        val matches = CraftingMatcher.match(dishes, listOf("egg"))
-        assertEquals(8, CraftingMatcher.visible(matches, 1, false).size)
-        val twoProducts = CraftingMatcher.match(dishes, listOf("egg", "garlic"))
-        assertEquals(13, CraftingMatcher.visible(twoProducts, 2, false).size)
-        assertTrue(CraftingMatcher.visible(matches, 1, true).isEmpty())
-        assertTrue(CraftingMatcher.match(dishes, emptyList()).isEmpty())
+    @Test fun eachAdditionalProductNarrowsTheInitialResults() {
+        val dishes = (1..12).map { recipe(it.toString(), "egg") } +
+            listOf(recipe("pair", "egg", "milk"), recipe("three", "egg", "milk", "salt"))
+        fun ids(vararg selected: String) = CraftingMatcher.visible(
+            CraftingMatcher.match(dishes, selected.toList()), selected.size, false
+        ).map { it.recipe.id }.toSet()
+        assertEquals(14, ids("egg").size)
+        assertEquals(setOf("pair", "three"), ids("egg", "milk"))
+        assertEquals(setOf("three"), ids("egg", "milk", "salt"))
+        assertTrue(ids("egg", "garlic").isEmpty())
+        assertTrue(ids().isEmpty())
     }
 
     @Test fun multipleVarietiesCountOnceAndMissingSuppliesDoNotHideMatches() {
         val dishes = listOf(recipe("both", " Spaghetti ", "BACON", "Egg", "Salt", "Pepper", "Water"),
             recipe("one", "Penne", "Spaghetti"))
         val results = CraftingMatcher.visible(CraftingMatcher.match(dishes, listOf("pasta", "bacon")), 2, false)
-        assertEquals(listOf("both", "one"), results.map { it.recipe.id })
-        assertEquals(listOf(2, 1), results.map { it.selectedMatches })
+        assertEquals(listOf("both"), results.map { it.recipe.id })
+        assertEquals(2, results.single().selectedMatches)
         assertTrue(results.all { it.missing.isNotEmpty() })
         assertTrue(CraftingMatcher.visible(results, 2, true).isEmpty())
     }

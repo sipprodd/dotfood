@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -42,7 +43,14 @@ internal class CraftingViewModel(private val savedState: SavedStateHandle) : Vie
     val slots = savedState.getStateFlow(slotsKey, restoredSlots(savedState, slotsKey))
     val onlyComplete = savedState.getStateFlow("craftComplete", false)
     private val refresh = MutableStateFlow(0)
-    private val selection = slots.map(::craftingSelection).distinctUntilChanged()
+    // A new product can occupy an earlier vacant slot. Keep selection order across recreation.
+    private val orderKey = "craftSelectionOrder"
+    private fun orderedProducts(): List<String> {
+        val selected = craftingSelection(slots.value)
+        val order = savedState.get<ArrayList<String>>(orderKey).orEmpty()
+        return (order.filter { it in selected } + selected).distinct()
+    }
+    private val selection = slots.map { orderedProducts() }.distinctUntilChanged()
     private data class MatchedRecipe(val recipe: Recipe, val match: CraftingMatch?)
     private data class RemoteResults(
         val matches: List<CraftingMatch> = emptyList(),
@@ -53,52 +61,52 @@ internal class CraftingViewModel(private val savedState: SavedStateHandle) : Vie
 
     fun results(favorites: StateFlow<FavoritesState>): StateFlow<CraftingResults> {
         displayResults?.let { return it }
-        return combine(selection, refresh) { selected, attempt -> selected to attempt }
-            .transformLatest { (selected, attempt) ->
-                if (selected.isEmpty()) {
-                    if (craftingSelection(slots.value).isEmpty()) emit(CraftingResults())
+        val anchor = selection.map { it.firstOrNull() }.distinctUntilChanged()
+        return combine(anchor, refresh) { first, attempt -> first to attempt }
+            .transformLatest { (first, attempt) ->
+                if (first == null) {
+                    emit(CraftingResults())
                     return@transformLatest
                 }
-
-                fun isCurrent() = craftingSelection(slots.value) == selected && refresh.value == attempt
-                if (!isCurrent()) return@transformLatest
-                val previous = displayResults?.value?.takeIf { it.selection == selected }
-                emit(previous?.copy(status = CraftingStatus.Loading, networkError = false, limited = false)
-                    ?: CraftingResults(selected, status = CraftingStatus.Loading))
-
-                val initialRecipes = favorites.value.recipes
-                val initialMatches = matchOnDefault(initialRecipes?.values.orEmpty(), selected)
-
-                suspend fun display(local: List<CraftingMatch>, remote: RemoteResults) {
-                    val result = withContext(Dispatchers.Default) {
-                        val ranked = CraftingMatcher.merge(local, remote.matches) { ensureActive() }
-                        val matches = CraftingMatcher.visible(ranked, selected.size, onlyComplete = false)
-                        val complete = CraftingMatcher.visible(ranked, selected.size, onlyComplete = true)
-                        val status = when {
-                            remote.finished == null -> CraftingStatus.Loading
-                            remote.finished.incomplete && matches.isEmpty() && complete.isEmpty() -> CraftingStatus.Error
-                            remote.finished.incomplete || remote.finished.limited -> CraftingStatus.Partial
-                            else -> CraftingStatus.Success
-                        }
-                        CraftingResults(selected, matches, status,
-                            networkError = remote.finished?.incomplete == true,
-                            limited = remote.finished?.limited == true,
-                            completeMatches = complete)
-                    }
-                    if (isCurrent()) emit(result)
-                }
-
-                if (previous == null) display(initialMatches, RemoteResults())
-                if (!isCurrent()) return@transformLatest
-
+                val base = setOf(first)
                 val local = favorites.map { it.recipes }
-                    .distinctUntilChanged { previousRecipes, nextRecipes -> previousRecipes === nextRecipes }
-                    .mapLatest { recipes ->
-                        if (recipes === initialRecipes) initialMatches
-                        else matchOnDefault(recipes?.values.orEmpty(), selected)
+                    .distinctUntilChanged { previous, next -> previous === next }
+                    .mapLatest { recipes -> matchOnDefault(recipes?.values.orEmpty(), base) }
+                val remote = remoteResults(base)
+                var lastSelection = emptySet<String>()
+                val refined = HashMap<String, MatchedRecipe>()
+                combine(selection, local, remote) { ordered, saved, network -> Triple(ordered, saved, network) }
+                    .collectLatest { (ordered, saved, network) ->
+                        if (ordered.firstOrNull() != first || ordered != orderedProducts()) return@collectLatest
+                        val selected = ordered.toSet()
+                        val result = withContext(Dispatchers.Default) {
+                            val candidates = CraftingMatcher.merge(saved, network.matches) { ensureActive() }
+                            if (selected != lastSelection) {
+                                refined.clear()
+                                lastSelection = selected
+                            }
+                            val ranked = if (selected == base) candidates else {
+                                val changed = candidates.map { it.recipe }.filter { refined[it.id]?.recipe != it }
+                                val updates = CraftingMatcher.match(changed, selected) { ensureActive() }
+                                    .associateBy { it.recipe.id }
+                                changed.forEach { refined[it.id] = MatchedRecipe(it, updates[it.id]) }
+                                CraftingMatcher.rank(candidates.mapNotNull { refined[it.recipe.id]?.match }) { ensureActive() }
+                            }
+                            val matches = CraftingMatcher.visible(ranked, selected.size, onlyComplete = false)
+                            val finished = network.finished
+                            val status = when {
+                                finished == null -> CraftingStatus.Loading
+                                finished.incomplete && matches.isEmpty() -> CraftingStatus.Error
+                                finished.incomplete || finished.limited -> CraftingStatus.Partial
+                                else -> CraftingStatus.Success
+                            }
+                            CraftingResults(selected, matches, status,
+                                networkError = finished?.incomplete == true,
+                                limited = finished?.limited == true,
+                                completeMatches = matches.filter { it.missing.isEmpty() })
+                        }
+                        if (ordered == orderedProducts() && refresh.value == attempt) emit(result)
                     }
-                combine(local, remoteResults(selected)) { saved, remote -> saved to remote }
-                    .collect { (saved, remote) -> display(saved, remote) }
             }.stateIn(viewModelScope, SharingStarted.Eagerly, CraftingResults())
             .also { displayResults = it }
     }
@@ -106,6 +114,7 @@ internal class CraftingViewModel(private val savedState: SavedStateHandle) : Vie
     private fun remoteResults(selected: Set<String>) = flow {
         val processed = HashMap<String, MatchedRecipe>()
         var matches = emptyList<CraftingMatch>()
+        emit(RemoteResults())
         delay(250)
         repository.craftingCandidates(CraftingProductCatalog.candidateTerms(selected))
             .catch { error ->
@@ -143,6 +152,7 @@ internal class CraftingViewModel(private val savedState: SavedStateHandle) : Vie
         val index = slots.value.indexOfFirst(String::isEmpty)
         if (index < 0) return null
         val updated = ArrayList(slots.value)
+        savedState[orderKey] = ArrayList((orderedProducts() + product).distinct())
         updated[index] = product
         savedState[slotsKey] = updated
         return index

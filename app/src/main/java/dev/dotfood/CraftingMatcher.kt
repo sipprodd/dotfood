@@ -46,11 +46,14 @@ internal object CraftingMatcher {
         return (saved + remote).filter {
             checkCancelled()
             seen.add(it.recipe.id)
-        }.sortedWith { first, second ->
+        }.let { rank(it, checkCancelled) }
+    }
+
+    fun rank(matches: List<CraftingMatch>, checkCancelled: () -> Unit) =
+        matches.sortedWith { first, second ->
             checkCancelled()
             order.compare(first, second)
         }
-    }
 
     private val order = compareByDescending<CraftingMatch> { it.selectedMatches }
         .thenBy { it.missing.size }
@@ -59,9 +62,5 @@ internal object CraftingMatcher {
         .thenBy { it.recipe.id }
 
     fun visible(matches: List<CraftingMatch>, uniqueProducts: Int, onlyComplete: Boolean): List<CraftingMatch> =
-        when {
-            onlyComplete -> matches.filter { it.missing.isEmpty() }
-            uniqueProducts == 1 -> matches.take(8)
-            else -> matches
-        }
+        matches.filter { it.selectedMatches == uniqueProducts && (!onlyComplete || it.missing.isEmpty()) }
 }

@@ -7,6 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.Role
 import dev.dotfood.data.Recipe
 import java.util.Locale
@@ -25,6 +26,12 @@ internal enum class FavoritesSort(val label: Int) {
     Recent(R.string.sort_recent), Oldest(R.string.sort_oldest), NameAsc(R.string.sort_name_asc),
     NameDesc(R.string.sort_name_desc), Category(R.string.sort_category), Cuisine(R.string.cuisine);
 
+    fun groupLabel(recipe: Recipe): String? = when (this) {
+        Category -> recipe.category
+        Cuisine -> recipe.area
+        else -> null
+    }?.trim()?.takeIf { it.isNotEmpty() }
+
     fun order(recipes: Collection<Recipe>): List<Recipe> {
         // Room supplies savedAt DESC, id ASC; the snapshot map retains that order.
         if (this == Recent) return recipes.toList()
@@ -32,7 +39,7 @@ internal enum class FavoritesSort(val label: Int) {
         val byName = compareBy<Recipe> { it.name.trim().lowercase(Locale.ROOT) }
         val comparator = when (this) {
             Category, Cuisine -> compareBy<Recipe, String?>(nullsLast(naturalOrder<String>())) {
-                (if (this == Category) it.category else it.area)?.trim()?.lowercase(Locale.ROOT)?.ifEmpty { null }
+                groupLabel(it)?.lowercase(Locale.ROOT)
             }.then(byName)
             NameDesc -> byName.reversed()
             else -> byName
@@ -52,6 +59,11 @@ internal fun FavoritesScreen(
     onSettings: (SettingsPanel) -> Unit
 ) {
     val recipes = remember(state.recipes, sort) { sort.order(state.recipes?.values.orEmpty()) }
+    val grouped = sort == FavoritesSort.Category || sort == FavoritesSort.Cuisine
+    val sections = remember(recipes, sort) {
+        if (grouped) recipes.groupBy { sort.groupLabel(it)?.lowercase(Locale.ROOT) }
+        else mapOf(null to recipes)
+    }
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
@@ -99,11 +111,24 @@ internal fun FavoritesScreen(
         items(state.unreadableIds.toList(), key = { "unreadable:$it" }, span = { GridItemSpan(maxLineSpan) }) { id ->
             UnreadableFavorite(state.canChange(id)) { onFavoriteChange(id, false) }
         }
-        items(recipes, key = { it.id }) { recipe ->
-            RecipeCard(
-                recipe, state.isSaved(recipe.id), state.canChange(recipe.id),
-                { onOpen(recipe.id) }, { onFavoriteChange(recipe.id, it) }
-            ) { RecipePhoto(recipe.photo) }
+        sections.forEach { (key, section) ->
+            if (grouped) {
+                item(key = "group:${sort.name}:${key.orEmpty()}", contentType = "group",
+                    span = { GridItemSpan(maxLineSpan) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Layout.inlineGap)) {
+                        Text(sort.groupLabel(section.first()) ?: stringResource(R.string.sort_unspecified),
+                            Modifier.semantics { heading() }, style = Type.card)
+                        Box(Modifier.weight(1f)) { SettingsDivider() }
+                    }
+                }
+            }
+            items(section, key = { it.id }) { recipe ->
+                RecipeCard(
+                    recipe, state.isSaved(recipe.id), state.canChange(recipe.id),
+                    { onOpen(recipe.id) }, { onFavoriteChange(recipe.id, it) }
+                ) { RecipePhoto(recipe.photo) }
+            }
         }
     }
 }

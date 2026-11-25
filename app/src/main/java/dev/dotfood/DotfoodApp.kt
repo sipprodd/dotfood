@@ -2,6 +2,7 @@ package dev.dotfood
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
@@ -18,6 +19,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.lerp
@@ -70,7 +73,9 @@ internal fun DotfoodApp(settings: SettingsViewModel) {
     var tabMotion by remember { mutableStateOf<Job?>(null) }
     fun moveTo(page: Int) {
         tabMotion?.cancel()
-        tabMotion = scope.launch { pager.animateScrollToPage(page, animationSpec = tween(Motion.screen)) }
+        tabMotion = scope.launch {
+            pager.animateScrollToPage(page, animationSpec = tween(250, easing = FastOutSlowInEasing))
+        }
     }
     val openRecipe: (String) -> Unit = { id ->
         controller.navigate("$recipeDetailsRoute/${Uri.encode(id)}") { launchSingleTop = true }
@@ -207,12 +212,14 @@ private fun FloatingTabs(pager: PagerState, modifier: Modifier, onSelect: (Int) 
     ) {
         BoxWithConstraints(Modifier.padding(Layout.grid)) {
             val activeWidth = (maxWidth - Layout.touch * 2).coerceAtLeast(Layout.touch)
+            val homeInset = with(LocalDensity.current) { 2.toDp() }
+            val position = pager.currentPage + pager.currentPageOffsetFraction
             Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
                 tabs.forEachIndexed { index, route ->
                     val selected = pager.currentPage == index
-                    val position = pager.currentPage + pager.currentPageOffsetFraction
                     val fraction = (1f - abs(position - index)).coerceIn(0f, 1f)
                     val label = stringResource(route.label)
+                    val sidePadding = if (route == MainTab.Catalog) Layout.inlineGap + homeInset * fraction else Layout.inlineGap
                     val tint = lerp(colors.onSurfaceVariant, colors.onPrimary, fraction)
                     Row(
                         Modifier.widthIn(min = Layout.touch, max = activeWidth)
@@ -220,12 +227,20 @@ private fun FloatingTabs(pager: PagerState, modifier: Modifier, onSelect: (Int) 
                             .selectable(selected, role = Role.Tab, onClick = { onSelect(index) })
                             .semantics { contentDescription = label }
                             .sizeIn(minHeight = Layout.touch, minWidth = Layout.touch)
-                            .padding(horizontal = Layout.inlineGap),
+                            .padding(horizontal = sidePadding),
                         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
                     ) {
                         when (route) {
                             MainTab.Catalog -> Box(Modifier.size(10.dp).background(tint, CircleShape))
-                            MainTab.Favorites -> Icon(painterResource(R.drawable.ic_heart), null, tint = tint)
+                            MainTab.Favorites -> Box(Modifier.size(24.dp)) {
+                                Icon(painterResource(R.drawable.ic_heart_fill), null,
+                                    Modifier.matchParentSize().drawWithContent {
+                                        clipRect(top = size.height * (1f - fraction)) {
+                                            this@drawWithContent.drawContent()
+                                        }
+                                    }, tint = tint)
+                                Icon(painterResource(R.drawable.ic_heart), null, Modifier.matchParentSize(), tint = tint)
+                            }
                             MainTab.Crafting -> Icon(painterResource(R.drawable.ic_crafting), null, tint = tint)
                         }
                         Text(label, Modifier.clipToBounds().layout { measurable, constraints ->

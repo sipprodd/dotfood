@@ -112,19 +112,26 @@ class MealRepository {
         }
     }
 
-    internal fun craftingCandidates(terms: List<String>): Flow<CraftingUpdate> = flow<CraftingUpdate> {
+    internal fun craftingCandidates(groups: List<List<String>>): Flow<CraftingUpdate> = flow<CraftingUpdate> {
         val cached = details.snapshot() + craftingDetails.snapshot()
         if (cached.isNotEmpty()) emit(CraftingUpdate.Batch(cached.values.toList()))
 
-        val candidates = linkedSetOf<String>()
+        val byTerm = mutableMapOf<String, List<String>>()
         var incomplete = false
+        val terms = groups.flatten().distinct()
         for (batch in terms.chunked(4)) {
             val results = coroutineScope { batch.map { term -> async { craftingIds(term) } }.awaitAll() }
-            for (result in results) {
-                result.onSuccess { candidates.addAll(it) }.onFailure { incomplete = true }
+            for ((term, result) in batch.zip(results)) {
+                result.onSuccess { byTerm[term] = it }.onFailure { incomplete = true }
+            }
+            if (results.all { it.isFailure } || results.any { (it.exceptionOrNull() as? retrofit2.HttpException)?.code() == 429 }) {
+                for (term in terms) {
+                    craftingFilters.get(term.replace(' ', '_'))?.let { byTerm[term] = it }
+                }
+                break
             }
         }
-        val pending = candidates.filterNot(cached::containsKey)
+        val pending = rankedCraftingIds(groups, byTerm).filterNot(cached::containsKey)
         var resolved = 0
         for (batch in pending.take(40).chunked(4)) {
             val results = coroutineScope {
@@ -267,6 +274,16 @@ class MealRepository {
             matches?.values.orEmpty().sortedWith(compareBy(Recipe::name, Recipe::id))
         }
     }
+}
+
+// Count each selected product once, even when several aliases return the same meal.
+internal fun rankedCraftingIds(groups: List<List<String>>, byTerm: Map<String, List<String>>): List<String> {
+    val coverage = mutableMapOf<String, Int>()
+    for (aliases in groups) {
+        val ids = aliases.flatMap { byTerm[it].orEmpty() }.toSet()
+        for (id in ids) coverage[id] = coverage.getOrDefault(id, 0) + 1
+    }
+    return coverage.keys.sortedWith(compareByDescending<String> { coverage.getValue(it) }.thenBy { it })
 }
 
 private fun intersect(previous: Map<String, Recipe>?, group: List<Recipe>): Map<String, Recipe> {

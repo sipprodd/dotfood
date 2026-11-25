@@ -10,7 +10,6 @@
     <string name="craft_full">All nine slots are occupied. Remove a product first.</string>
     <string name="craft_results_title">Recipes</string>
     <string name="craft_results_loading">Loading…</string>
-    <string name="craft_results_partial">Partial results</string>
     <string name="craft_results_error">Search failed</string>
     <string name="craft_add_products">Add ingredients to get started</string>
     <string name="craft_network_error">Couldn’t check all recipes</string>

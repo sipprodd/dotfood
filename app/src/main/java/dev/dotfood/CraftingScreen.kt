@@ -305,9 +305,7 @@ private fun CraftingTabs(showRecipes: Boolean, count: Int, status: CraftingStatu
         CraftingStatus.EmptySelection -> stringResource(R.string.craft_results_title)
         CraftingStatus.Loading -> ""
         CraftingStatus.Error -> stringResource(R.string.craft_results_error)
-        CraftingStatus.Partial -> if (count == 0) stringResource(R.string.craft_results_partial)
-            else pluralStringResource(R.plurals.craft_results, count, count)
-        CraftingStatus.Success -> pluralStringResource(R.plurals.craft_results, count, count)
+        CraftingStatus.Partial, CraftingStatus.Success -> pluralStringResource(R.plurals.craft_results, count, count)
     }
     val colors = MaterialTheme.colorScheme
     Row(

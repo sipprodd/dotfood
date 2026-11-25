@@ -1,6 +1,7 @@
 package dev.dotfood
 
 import dev.dotfood.data.Recipe
+import dev.dotfood.data.rankedCraftingIds
 import dev.dotfood.data.RecipeIngredient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -103,6 +104,20 @@ class CraftingMatcherTest {
         assertTrue(CraftingProductCatalog.candidateTerms("mince").contains("minced beef"))
         assertTrue(CraftingProductCatalog.candidateTerms("tomato").containsAll(listOf("tomatoes", "tomato")))
         assertTrue(CraftingProductCatalog.candidateTerms("unknown").isEmpty())
+    }
+
+    @Test fun lookupBudgetPrioritizesSharedIdsRegardlessOfSelectionOrder() {
+        val pasta = listOf("pasta", "spaghetti")
+        val bacon = listOf("bacon")
+        val egg = listOf("egg")
+        val common = (1..45).map { "meal-$it" }
+        val responses = mapOf("pasta" to common, "spaghetti" to common + "shared",
+            "bacon" to listOf("shared", "pair"), "egg" to listOf("shared", "pair"))
+        val groups = listOf(pasta, bacon, egg)
+        val ids = rankedCraftingIds(groups, responses)
+        assertEquals(listOf("shared", "pair"), ids.take(2))
+        assertEquals(ids.take(40), rankedCraftingIds(groups.reversed(), responses).take(40))
+        assertEquals(ids.distinct(), ids)
     }
 
     private fun recipe(id: String, vararg ingredients: String) = Recipe(

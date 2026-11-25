@@ -1,6 +1,15 @@
 package dev.dotfood
 
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import dev.dotfood.data.Recipe
+import java.util.Locale
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -12,15 +21,37 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 
+internal enum class FavoritesSort(val label: Int) {
+    Recent(R.string.sort_recent), Oldest(R.string.sort_oldest), NameAsc(R.string.sort_name_asc),
+    NameDesc(R.string.sort_name_desc), Category(R.string.sort_category), Cuisine(R.string.cuisine);
+
+    fun order(recipes: Collection<Recipe>): List<Recipe> {
+        // Room supplies savedAt DESC, id ASC; the snapshot map retains that order.
+        if (this == Recent) return recipes.toList()
+        if (this == Oldest) return recipes.reversed()
+        val byName = compareBy<Recipe> { it.name.trim().lowercase(Locale.ROOT) }
+        val comparator = when (this) {
+            Category, Cuisine -> compareBy<Recipe, String?>(nullsLast(naturalOrder<String>())) {
+                (if (this == Category) it.category else it.area)?.trim()?.lowercase(Locale.ROOT)?.ifEmpty { null }
+            }.then(byName)
+            NameDesc -> byName.reversed()
+            else -> byName
+        }
+        return recipes.sortedWith(comparator.thenBy { it.id })
+    }
+}
+
 @Composable
 internal fun FavoritesScreen(
     state: FavoritesState,
+    sort: FavoritesSort,
+    onSort: (FavoritesSort) -> Unit,
     onOpen: (String) -> Unit,
     onFavoriteChange: (String, Boolean) -> Unit,
     retry: () -> Unit,
     onSettings: (SettingsPanel) -> Unit
 ) {
-    val recipes = state.recipes?.values.orEmpty().toList()
+    val recipes = remember(state.recipes, sort) { sort.order(state.recipes?.values.orEmpty()) }
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         modifier = Modifier.fillMaxSize(),
@@ -30,6 +61,28 @@ internal fun FavoritesScreen(
     ) {
         item(key = "heading", span = { GridItemSpan(maxLineSpan) }) {
             DotfoodHeader(R.string.favorites, Modifier.fillMaxWidth(), followingItemSpacing = Layout.gap, onSettings = onSettings)
+        }
+        if (recipes.isNotEmpty()) item(key = "sort", span = { GridItemSpan(maxLineSpan) }) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                Box {
+                    val menu = remember { MutableTransitionState(false) }
+                    TextButton(onClick = { menu.targetState = true }) {
+                        Text(stringResource(R.string.favorites_sort_by, stringResource(sort.label)), style = Type.caption)
+                        PanelIcon(R.drawable.ic_panel_chevron)
+                    }
+                    SettingsMenu(menu) {
+                        FavoritesSort.entries.forEachIndexed { index, option ->
+                            if (index > 0) SettingsDivider()
+                            SettingsRow(stringResource(option.label), Modifier.selectable(
+                                selected = sort == option, role = Role.RadioButton,
+                                onClick = { onSort(option); menu.targetState = false }
+                            )) {
+                                if (sort == option) PanelIcon(R.drawable.ic_panel_check)
+                            }
+                        }
+                    }
+                }
+            }
         }
         when {
             state.loadError -> item(span = { GridItemSpan(maxLineSpan) }) {

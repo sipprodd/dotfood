@@ -1,0 +1,8 @@
+<resources>
+    <string name="favorites_sort_by">Sort: %1$s</string>
+    <string name="sort_recent">Recently added</string>
+    <string name="sort_oldest">Oldest first</string>
+    <string name="sort_name_asc">Name (A–Z)</string>
+    <string name="sort_name_desc">Name (Z–A)</string>
+    <string name="sort_category">Category</string>
+</resources>

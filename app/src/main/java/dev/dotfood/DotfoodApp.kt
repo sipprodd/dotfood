@@ -106,7 +106,9 @@ internal fun DotfoodApp(settings: SettingsViewModel) {
                             Route.Crafting -> CraftingScreen(favoritesModel.state, openRecipe, changeFavorite, openSettings)
                             Route.Favorites -> {
                                 val favorites by favoritesModel.state.collectAsStateWithLifecycle()
-                                FavoritesScreen(favorites, openRecipe, changeFavorite, favoritesModel::retry, openSettings)
+                                val sort by settings.favoritesSort.collectAsStateWithLifecycle()
+                                FavoritesScreen(favorites, sort, settings::setFavoritesSort, openRecipe, changeFavorite,
+                                    favoritesModel::retry, openSettings)
                             }
                             Route.RecipeDetails -> Unit
                         }

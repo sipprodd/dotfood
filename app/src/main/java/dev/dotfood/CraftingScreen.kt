@@ -1,5 +1,7 @@
 package dev.dotfood
 
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -346,7 +348,7 @@ private fun CraftingTabs(showRecipes: Boolean, count: Int, status: CraftingStatu
 private fun ProductCategories(selected: ProductCategory?, onSelect: (ProductCategory?) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup(),
+        Modifier.fillMaxWidth().nestedScroll(HorizontalRowScroll).horizontalScroll(rememberScrollState()).selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(Layout.inlineGap)
     ) {
         (listOf(null) + ProductCategory.entries).forEach { item ->

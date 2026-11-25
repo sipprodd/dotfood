@@ -24,12 +24,12 @@ class CraftingMatcherTest {
         assertTrue(CraftingMatcher.match(listOf(recipe("empty")), products).isEmpty())
     }
 
-    @Test fun rankByMissingCountThenMatchShare() {
+    @Test fun rankBySelectedCoverageBeforeMissingCount() {
         val dishes = listOf(
             recipe("less", "egg", "salt"), recipe("more", "egg", "onion", "salt"),
             recipe("complete", "egg"), recipe("two missing", "egg", "onion", "salt", "milk")
         )
-        assertEquals(listOf("complete", "more", "less", "two missing"),
+        assertEquals(listOf("more", "two missing", "complete", "less"),
             CraftingMatcher.match(dishes, listOf("onion", "egg")).map { it.recipe.id })
     }
 
@@ -37,9 +37,20 @@ class CraftingMatcherTest {
         val dishes = (1..12).map { recipe(it.toString(), "egg", "milk") } + recipe("remote", "egg", "salt", "milk")
         val matches = CraftingMatcher.match(dishes, listOf("egg"))
         assertEquals(8, CraftingMatcher.visible(matches, 1, false).size)
-        assertEquals(12, CraftingMatcher.visible(matches, 2, false).size)
+        val twoProducts = CraftingMatcher.match(dishes, listOf("egg", "garlic"))
+        assertEquals(13, CraftingMatcher.visible(twoProducts, 2, false).size)
         assertTrue(CraftingMatcher.visible(matches, 1, true).isEmpty())
         assertTrue(CraftingMatcher.match(dishes, emptyList()).isEmpty())
+    }
+
+    @Test fun multipleVarietiesCountOnceAndMissingSuppliesDoNotHideMatches() {
+        val dishes = listOf(recipe("both", " Spaghetti ", "BACON", "Egg", "Salt", "Pepper", "Water"),
+            recipe("one", "Penne", "Spaghetti"))
+        val results = CraftingMatcher.visible(CraftingMatcher.match(dishes, listOf("pasta", "bacon")), 2, false)
+        assertEquals(listOf("both", "one"), results.map { it.recipe.id })
+        assertEquals(listOf(2, 1), results.map { it.selectedMatches })
+        assertTrue(results.all { it.missing.isNotEmpty() })
+        assertTrue(CraftingMatcher.visible(results, 2, true).isEmpty())
     }
 
     @Test fun catalogContainsExactlyTheRequestedUniqueProducts() {

@@ -1,10 +1,14 @@
 package dev.dotfood
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -14,8 +18,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.lerp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalResources
@@ -54,6 +63,14 @@ internal fun DotfoodApp(settings: SettingsViewModel) {
         favoritesModel.errors.collect { snackbar.showSnackbar(resources.getString(it)) }
     }
     val controller = rememberNavController()
+    val catalogPage = tabs.indexOf(Route.Catalog)
+    val pager = rememberPagerState(initialPage = catalogPage) { tabs.size }
+    val scope = rememberCoroutineScope()
+    var tabMotion by remember { mutableStateOf<Job?>(null) }
+    fun moveTo(page: Int) {
+        tabMotion?.cancel()
+        tabMotion = scope.launch { pager.animateScrollToPage(page, animationSpec = tween(Motion.screen)) }
+    }
     val openRecipe: (String) -> Unit = { id ->
         controller.navigate("${Route.RecipeDetails.name}/${Uri.encode(id)}") { launchSingleTop = true }
     }
@@ -72,15 +89,29 @@ internal fun DotfoodApp(settings: SettingsViewModel) {
                 exitTransition = { fadeOut(tween(Motion.screen)) }
             ) {
                 composable(Route.Catalog.name) {
-                    val favorites by favoritesModel.state.collectAsStateWithLifecycle()
-                    Catalog(catalogReset, openRecipe, openSettings,
-                        favorites, changeFavorite)
+                    BackHandler(enabled = pager.currentPage != catalogPage && panel == null) {
+                        moveTo(catalogPage)
+                    }
+                    HorizontalPager(
+                        state = pager,
+                        modifier = Modifier.fillMaxSize(),
+                        key = { tabs[it].name },
+                        userScrollEnabled = panel == null && !keyboardVisible
+                    ) { page ->
+                        when (tabs[page]) {
+                            Route.Catalog -> {
+                                val favorites by favoritesModel.state.collectAsStateWithLifecycle()
+                                Catalog(catalogReset, openRecipe, openSettings, favorites, changeFavorite)
+                            }
+                            Route.Crafting -> CraftingScreen(favoritesModel.state, openRecipe, changeFavorite, openSettings)
+                            Route.Favorites -> {
+                                val favorites by favoritesModel.state.collectAsStateWithLifecycle()
+                                FavoritesScreen(favorites, openRecipe, changeFavorite, favoritesModel::retry, openSettings)
+                            }
+                            Route.RecipeDetails -> Unit
+                        }
+                    }
                 }
-                composable(Route.Favorites.name) {
-                    val favorites by favoritesModel.state.collectAsStateWithLifecycle()
-                    FavoritesScreen(favorites, openRecipe, changeFavorite, favoritesModel::retry, openSettings)
-                }
-                composable(Route.Crafting.name) { CraftingScreen(favoritesModel.state, openRecipe, changeFavorite, openSettings) }
                 composable(
                     "${Route.RecipeDetails.name}/{id}",
                     arguments = listOf(navArgument("id") { type = NavType.StringType })
@@ -94,18 +125,16 @@ internal fun DotfoodApp(settings: SettingsViewModel) {
                 }
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
-            if (tabs.any { it.name == current }) {
+            if (current == Route.Catalog.name) {
                 panel?.let { SettingsSheet(it, settings) { panel = null } }
             }
         }
-        if (tabs.any { it.name == current } && !keyboardVisible) {
-            FloatingTabs(current, Modifier.align(Alignment.CenterHorizontally)) { route ->
-                if (current == route.name && route == Route.Catalog) {
-                    catalogReset++
-                } else if (current != route.name) controller.navigate(route.name) {
-                    popUpTo(Route.Catalog.name) { saveState = true }
-                    launchSingleTop = true
-                    restoreState = true
+        if (current == Route.Catalog.name && !keyboardVisible) {
+            FloatingTabs(pager, Modifier.align(Alignment.CenterHorizontally)) { page ->
+                if (!pager.isScrollInProgress && pager.currentPage == page) {
+                    if (page == catalogPage) catalogReset++
+                } else {
+                    moveTo(page)
                 }
             }
         }
@@ -167,7 +196,7 @@ internal fun DotfoodHeader(
 }
 
 @Composable
-private fun FloatingTabs(current: String, modifier: Modifier, onSelect: (Route) -> Unit) {
+private fun FloatingTabs(pager: PagerState, modifier: Modifier, onSelect: (Int) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier.padding(horizontal = Layout.gap, vertical = Layout.gap),
@@ -177,17 +206,16 @@ private fun FloatingTabs(current: String, modifier: Modifier, onSelect: (Route) 
         BoxWithConstraints(Modifier.padding(Layout.grid)) {
             val activeWidth = (maxWidth - Layout.touch * 2).coerceAtLeast(Layout.touch)
             Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
-                tabs.forEach { route ->
-                    val selected = current == route.name
+                tabs.forEachIndexed { index, route ->
+                    val selected = pager.currentPage == index
+                    val position = pager.currentPage + pager.currentPageOffsetFraction
+                    val fraction = (1f - abs(position - index)).coerceIn(0f, 1f)
                     val label = stringResource(requireNotNull(route.label))
-                    val background = animateColorAsState(
-                        if (selected) colors.primary else Color.Transparent, tween(Motion.select)
-                    )
-                    val tint = if (selected) colors.onPrimary else colors.onSurfaceVariant
+                    val tint = lerp(colors.onSurfaceVariant, colors.onPrimary, fraction)
                     Row(
-                        Modifier.widthIn(max = if (selected) activeWidth else Layout.touch)
-                            .clip(CircleShape).drawBehind { drawRect(background.value) }
-                            .selectable(selected, role = Role.Tab, onClick = { onSelect(route) })
+                        Modifier.widthIn(min = Layout.touch, max = activeWidth)
+                            .clip(CircleShape).background(colors.primary.copy(alpha = fraction))
+                            .selectable(selected, role = Role.Tab, onClick = { onSelect(index) })
                             .semantics { contentDescription = label }
                             .sizeIn(minHeight = Layout.touch, minWidth = Layout.touch)
                             .padding(horizontal = Layout.inlineGap),
@@ -199,11 +227,13 @@ private fun FloatingTabs(current: String, modifier: Modifier, onSelect: (Route) 
                             Route.Crafting -> Icon(painterResource(R.drawable.ic_crafting), null, tint = tint)
                             Route.RecipeDetails -> Unit
                         }
-                        if (selected) {
-                            Spacer(Modifier.width(Layout.inlineGap))
-                            Text(label, Modifier.weight(1f, fill = false), style = Type.caption, color = tint,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
+                        Text(label, Modifier.clipToBounds().layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints.copy(minWidth = 0))
+                            layout((placeable.width * fraction).roundToInt(), placeable.height) {
+                                placeable.placeRelative(0, 0)
+                            }
+                        }.padding(start = Layout.inlineGap), style = Type.caption, color = tint.copy(alpha = fraction),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

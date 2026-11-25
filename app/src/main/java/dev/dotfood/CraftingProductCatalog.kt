@@ -191,6 +191,12 @@ internal object CraftingProductCatalog {
         product.conditional.map { it to product.id }
     }.groupBy({ it.first }, { it.second })
 
+    fun matchingProducts(ingredient: String, selected: Set<String>): List<String> {
+        val key = normalizeProduct(ingredient)
+        val exact = reliableIds[key]?.takeIf { it in selected }
+        return if (exact != null) listOf(exact) else conditionalIds[key].orEmpty().filter { it in selected }
+    }
+
     fun fit(ingredient: String, selected: Set<String>): IngredientFit {
         val key = normalizeProduct(ingredient)
         return when {

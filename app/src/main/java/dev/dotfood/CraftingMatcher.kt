@@ -5,6 +5,7 @@ import java.util.Locale
 
 internal data class CraftingMatch(
     val recipe: Recipe,
+    val selectedMatches: Int,
     val matched: Int,
     val missing: List<String>,
     val conditional: List<String>
@@ -30,7 +31,10 @@ internal object CraftingMatcher {
             val missing = fits.filterValues { it != IngredientFit.Reliable }.keys.toList()
             val conditional = fits.filterValues { it == IngredientFit.Conditional }.keys.toList()
             val matched = required.size - missing.size
-            if (matched == 0 && conditional.isEmpty()) null else CraftingMatch(recipe, matched, missing, conditional)
+            if (matched == 0 && conditional.isEmpty()) return@mapNotNull null
+            // Several varieties can refer to the same selected product.
+            val selectedMatches = required.flatMap { CraftingProductCatalog.matchingProducts(it, available) }.toSet().size
+            CraftingMatch(recipe, selectedMatches, matched, missing, conditional)
         }.sortedWith { first, second ->
             checkCancelled()
             order.compare(first, second)
@@ -48,7 +52,8 @@ internal object CraftingMatcher {
         }
     }
 
-    private val order = compareBy<CraftingMatch> { it.missing.size }
+    private val order = compareByDescending<CraftingMatch> { it.selectedMatches }
+        .thenBy { it.missing.size }
         .thenByDescending { it.matched.toDouble() / it.total }
         .thenBy { it.recipe.name.lowercase(Locale.ROOT) }
         .thenBy { it.recipe.id }
@@ -57,6 +62,6 @@ internal object CraftingMatcher {
         when {
             onlyComplete -> matches.filter { it.missing.isEmpty() }
             uniqueProducts == 1 -> matches.take(8)
-            else -> matches.filter { it.matched + it.conditional.size >= it.missing.size }
+            else -> matches
         }
 }

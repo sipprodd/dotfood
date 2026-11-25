@@ -1,5 +1,7 @@
 package dev.dotfood
 
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
@@ -135,7 +137,7 @@ internal fun CatalogControls(
         if (filters.values.any { it.isNotEmpty() }) BoxWithConstraints(Modifier.fillMaxWidth()) {
             val chipWidth = maxWidth
             Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                Modifier.fillMaxWidth().nestedScroll(HorizontalRowScroll).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(Layout.inlineGap)
             ) {
                 FilterSection.entries.forEach { section ->

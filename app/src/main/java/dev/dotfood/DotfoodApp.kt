@@ -19,6 +19,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.lerp as lerpBounds
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.draw.clipToBounds
@@ -214,7 +220,20 @@ private fun FloatingTabs(pager: PagerState, modifier: Modifier, onSelect: (Int) 
             val activeWidth = (maxWidth - Layout.touch * 2).coerceAtLeast(Layout.touch)
             val homeInset = with(LocalDensity.current) { 2.toDp() }
             val position = pager.currentPage + pager.currentPageOffsetFraction
-            Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+            val tabBounds = remember { mutableStateMapOf<Int, Rect>() }
+            Row(
+                Modifier.selectableGroup().drawBehind {
+                    val page = position.coerceIn(0f, tabs.lastIndex.toFloat())
+                    val from = page.toInt()
+                    val to = (from + 1).coerceAtMost(tabs.lastIndex)
+                    val start = tabBounds[from] ?: return@drawBehind
+                    val end = tabBounds[to] ?: start
+                    val indicator = lerpBounds(start, end, page - from)
+                    drawRoundRect(colors.primary, indicator.topLeft, indicator.size,
+                        cornerRadius = CornerRadius(indicator.size.minDimension / 2f))
+                },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 tabs.forEachIndexed { index, route ->
                     val selected = pager.currentPage == index
                     val fraction = (1f - abs(position - index)).coerceIn(0f, 1f)
@@ -222,8 +241,9 @@ private fun FloatingTabs(pager: PagerState, modifier: Modifier, onSelect: (Int) 
                     val sidePadding = if (route == MainTab.Catalog) Layout.inlineGap + homeInset * fraction else Layout.inlineGap
                     val tint = lerp(colors.onSurfaceVariant, colors.onPrimary, fraction)
                     Row(
-                        Modifier.widthIn(min = Layout.touch, max = activeWidth)
-                            .clip(CircleShape).background(colors.primary.copy(alpha = fraction))
+                        Modifier.onPlaced { tabBounds[index] = it.boundsInParent() }
+                            .widthIn(min = Layout.touch, max = activeWidth)
+                            .clip(CircleShape)
                             .selectable(selected, role = Role.Tab, onClick = { onSelect(index) })
                             .semantics { contentDescription = label }
                             .sizeIn(minHeight = Layout.touch, minWidth = Layout.touch)

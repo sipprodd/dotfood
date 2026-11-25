@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -118,7 +119,8 @@ internal fun FavoritesScreen(
                     Row(verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(Layout.inlineGap)) {
                         Text(sort.groupLabel(section.first()) ?: stringResource(R.string.sort_unspecified),
-                            Modifier.semantics { heading() }, style = Type.card)
+                            Modifier.semantics { heading() }, style = Type.card,
+                            color = MaterialTheme.colorScheme.onBackground)
                         Box(Modifier.weight(1f)) { SettingsDivider() }
                     }
                 }
